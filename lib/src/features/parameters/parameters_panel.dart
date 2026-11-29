@@ -166,8 +166,8 @@ class ParametersPanel extends StatelessWidget {
                   final maxVal = configuredMax != null && configuredMax > minVal
                       ? configuredMax
                       : fallbackMax;
-                  final calculatedDivisions = configuredStep != null &&
-                          configuredStep > 0
+                  final calculatedDivisions =
+                      configuredStep != null && configuredStep > 0
                       ? ((maxVal - minVal) / configuredStep).round()
                       : 0;
                   final divisions = calculatedDivisions > 0

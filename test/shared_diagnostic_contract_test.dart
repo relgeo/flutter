@@ -16,10 +16,14 @@ void main() {
     return;
   }
 
-  final contract = jsonDecode(
-    sharedFixtureFile('', 'diagnostics/flutter-import-contract.json')
-        .readAsStringSync(),
-  ) as Map<String, dynamic>;
+  final contract =
+      jsonDecode(
+            sharedFixtureFile(
+              '',
+              'diagnostics/flutter-import-contract.json',
+            ).readAsStringSync(),
+          )
+          as Map<String, dynamic>;
 
   test('canonical diagnostic contract is current and traceable', () {
     expect(contract['schema'], 'relgeo.flutter-import-diagnostics');
@@ -31,59 +35,62 @@ void main() {
     expect(contract['cases'], hasLength(5));
   });
 
-  test('Flutter diagnostics preserve canonical code, phase, path, and origin', () {
-    final cases = (contract['cases'] as List).cast<Map<String, dynamic>>();
-    for (final item in cases) {
-      final fixture = item['fixture'] as String?;
-      if (fixture != null) {
-        expect(
-          sharedFixtureFile('', fixture).existsSync(),
-          isTrue,
-          reason: 'missing canonical fixture for ${item['id']}',
-        );
-      }
+  test(
+    'Flutter diagnostics preserve canonical code, phase, path, and origin',
+    () {
+      final cases = (contract['cases'] as List).cast<Map<String, dynamic>>();
+      for (final item in cases) {
+        final fixture = item['fixture'] as String?;
+        if (fixture != null) {
+          expect(
+            sharedFixtureFile('', fixture).existsSync(),
+            isTrue,
+            reason: 'missing canonical fixture for ${item['id']}',
+          );
+        }
 
-      final expected = (item['expected'] as Map).cast<String, dynamic>();
-      final sourceRevision = 'session-7';
-      final diagnostic = switch (item['id']) {
-        'invalid-yaml' => WorkbenchImportDiagnostics.fromYamlError(
+        final expected = (item['expected'] as Map).cast<String, dynamic>();
+        final sourceRevision = 'session-7';
+        final diagnostic = switch (item['id']) {
+          'invalid-yaml' => WorkbenchImportDiagnostics.fromYamlError(
             'YAML Parse Error',
             sourceRevision: sourceRevision,
           ),
-        'unknown-reference' => WorkbenchImportDiagnostics.fromCompilerError(
+          'unknown-reference' => WorkbenchImportDiagnostics.fromCompilerError(
             'UNKNOWN_IDENTIFIER: missing.x',
             path: expected['path'] as String,
             sourceRevision: sourceRevision,
           ),
-        'runtime-empty-boolean' =>
-          WorkbenchImportDiagnostics.fromCompilerError(
-            'BOOLEAN_EMPTY_RESULT: no intersection',
-            path: expected['path'] as String,
-            sourceRevision: sourceRevision,
-          ),
-        'document-decode' => WorkbenchImportDiagnostics.fromFileError(
+          'runtime-empty-boolean' =>
+            WorkbenchImportDiagnostics.fromCompilerError(
+              'BOOLEAN_EMPTY_RESULT: no intersection',
+              path: expected['path'] as String,
+              sourceRevision: sourceRevision,
+            ),
+          'document-decode' => WorkbenchImportDiagnostics.fromFileError(
             const WorkbenchDocumentFileException(
               code: 'document.decode',
               message: 'The selected document is not valid UTF-8.',
             ),
             sourceRevision: sourceRevision,
           ).single,
-        'document-unsupported-format' =>
-          WorkbenchImportDiagnostics.fromFileError(
-            const WorkbenchDocumentFileException(
-              code: 'document.unsupported_format',
-              message: 'Only supported document extensions are accepted.',
-            ),
-            sourceRevision: sourceRevision,
-          ).single,
-        _ => fail('unexpected diagnostic contract case ${item['id']}'),
-      };
+          'document-unsupported-format' =>
+            WorkbenchImportDiagnostics.fromFileError(
+              const WorkbenchDocumentFileException(
+                code: 'document.unsupported_format',
+                message: 'Only supported document extensions are accepted.',
+              ),
+              sourceRevision: sourceRevision,
+            ).single,
+          _ => fail('unexpected diagnostic contract case ${item['id']}'),
+        };
 
-      expect(diagnostic.code, expected['code']);
-      expect(diagnostic.phase, expected['phase']);
-      expect(diagnostic.path, expected['path']);
-      expect(diagnostic.origin, expected['origin']);
-      expect(diagnostic.sourceRevision, sourceRevision);
-    }
-  });
+        expect(diagnostic.code, expected['code']);
+        expect(diagnostic.phase, expected['phase']);
+        expect(diagnostic.path, expected['path']);
+        expect(diagnostic.origin, expected['origin']);
+        expect(diagnostic.sourceRevision, sourceRevision);
+      }
+    },
+  );
 }

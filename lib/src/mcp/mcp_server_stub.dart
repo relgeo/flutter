@@ -16,10 +16,8 @@ class RelGeoMcpDesktopServer {
   String get endpoint => '';
   String get token => '';
   McpPermission get permission => McpPermission.readOnly;
-  McpServerStatus get status => const McpServerStatus(
-    running: false,
-    connectedClients: 0,
-  );
+  McpServerStatus get status =>
+      const McpServerStatus(running: false, connectedClients: 0);
 
   Future<void> stop() async {}
 }

@@ -1173,9 +1173,7 @@ objects:
           }
         },
         shortcut: WorkbenchShortcut.primary(LogicalKeyboardKey.keyN),
-        shortcutActivator: WorkbenchShortcut.primary(
-          LogicalKeyboardKey.keyN,
-        ),
+        shortcutActivator: WorkbenchShortcut.primary(LogicalKeyboardKey.keyN),
       ),
       WorkbenchCommand(
         id: WorkbenchCommandId.openDocument,
@@ -1190,9 +1188,7 @@ objects:
           }
         },
         shortcut: WorkbenchShortcut.primary(LogicalKeyboardKey.keyO),
-        shortcutActivator: WorkbenchShortcut.primary(
-          LogicalKeyboardKey.keyO,
-        ),
+        shortcutActivator: WorkbenchShortcut.primary(LogicalKeyboardKey.keyO),
       ),
       if (_recentDocuments.isNotEmpty ||
           widget.fileService is WorkbenchRecentDocumentFileService)
@@ -1232,9 +1228,7 @@ objects:
           }
         },
         shortcut: WorkbenchShortcut.primary(LogicalKeyboardKey.keyS),
-        shortcutActivator: WorkbenchShortcut.primary(
-          LogicalKeyboardKey.keyS,
-        ),
+        shortcutActivator: WorkbenchShortcut.primary(LogicalKeyboardKey.keyS),
       ),
       WorkbenchCommand(
         id: WorkbenchCommandId.saveAsDocument,
@@ -1269,9 +1263,7 @@ objects:
         enabled: widget.onCloseDocument != null || widget.fileService != null,
         onInvoke: () => unawaited(_closeDocument()),
         shortcut: WorkbenchShortcut.primary(LogicalKeyboardKey.keyW),
-        shortcutActivator: WorkbenchShortcut.primary(
-          LogicalKeyboardKey.keyW,
-        ),
+        shortcutActivator: WorkbenchShortcut.primary(LogicalKeyboardKey.keyW),
       ),
       WorkbenchCommand(
         id: WorkbenchCommandId.quitApplication,
@@ -1281,9 +1273,7 @@ objects:
         onInvoke: () =>
             unawaited(_runLifecycleAction(widget.onQuitApplication)),
         shortcut: WorkbenchShortcut.primary(LogicalKeyboardKey.keyQ),
-        shortcutActivator: WorkbenchShortcut.primary(
-          LogicalKeyboardKey.keyQ,
-        ),
+        shortcutActivator: WorkbenchShortcut.primary(LogicalKeyboardKey.keyQ),
       ),
       WorkbenchCommand(
         id: WorkbenchCommandId.exportSvgModel,
@@ -1308,9 +1298,7 @@ objects:
         enabled: _editorController.editingController.canUndo,
         onInvoke: _editorController.editingController.undo,
         shortcut: WorkbenchShortcut.primary(LogicalKeyboardKey.keyZ),
-        shortcutActivator: WorkbenchShortcut.primary(
-          LogicalKeyboardKey.keyZ,
-        ),
+        shortcutActivator: WorkbenchShortcut.primary(LogicalKeyboardKey.keyZ),
       ),
       WorkbenchCommand(
         id: WorkbenchCommandId.redo,
@@ -1333,9 +1321,7 @@ objects:
         label: 'Copy source',
         onInvoke: _copySourceToClipboard,
         shortcut: WorkbenchShortcut.primary(LogicalKeyboardKey.keyC),
-        shortcutActivator: WorkbenchShortcut.primary(
-          LogicalKeyboardKey.keyC,
-        ),
+        shortcutActivator: WorkbenchShortcut.primary(LogicalKeyboardKey.keyC),
       ),
       WorkbenchCommand(
         id: WorkbenchCommandId.recompileDocument,
@@ -1358,9 +1344,7 @@ objects:
         label: 'Zoom in',
         onInvoke: _zoomIn,
         shortcut: WorkbenchShortcut.primary(LogicalKeyboardKey.add),
-        shortcutActivator: WorkbenchShortcut.primary(
-          LogicalKeyboardKey.add,
-        ),
+        shortcutActivator: WorkbenchShortcut.primary(LogicalKeyboardKey.add),
       ),
       WorkbenchCommand(
         id: WorkbenchCommandId.zoomOut,
@@ -1368,9 +1352,7 @@ objects:
         label: 'Zoom out',
         onInvoke: _zoomOut,
         shortcut: WorkbenchShortcut.primary(LogicalKeyboardKey.minus),
-        shortcutActivator: WorkbenchShortcut.primary(
-          LogicalKeyboardKey.minus,
-        ),
+        shortcutActivator: WorkbenchShortcut.primary(LogicalKeyboardKey.minus),
       ),
       WorkbenchCommand(
         id: WorkbenchCommandId.fitViewport,

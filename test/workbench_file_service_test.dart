@@ -120,7 +120,17 @@ void main() {
     final picker = _FakePicker()
       ..pickedFile = WorkbenchPickedFile(
         name: 'picked.relgeo',
-        bytes: Uint8List.fromList(<int>[115, 99, 101, 110, 101, 58, 32, 123, 125]),
+        bytes: Uint8List.fromList(<int>[
+          115,
+          99,
+          101,
+          110,
+          101,
+          58,
+          32,
+          123,
+          125,
+        ]),
       );
     final pickerService = FilePickerWorkbenchFileService(picker: picker);
 
@@ -130,25 +140,28 @@ void main() {
     expect(document?.path, isNull);
   });
 
-  test('picker rejects unsupported extensions before reading content', () async {
-    final picker = _FakePicker()
-      ..pickedFile = WorkbenchPickedFile(
-        name: 'notes.txt',
-        bytes: Uint8List.fromList(<int>[115, 99, 101, 110, 101]),
-      );
-    final pickerService = FilePickerWorkbenchFileService(picker: picker);
+  test(
+    'picker rejects unsupported extensions before reading content',
+    () async {
+      final picker = _FakePicker()
+        ..pickedFile = WorkbenchPickedFile(
+          name: 'notes.txt',
+          bytes: Uint8List.fromList(<int>[115, 99, 101, 110, 101]),
+        );
+      final pickerService = FilePickerWorkbenchFileService(picker: picker);
 
-    await expectLater(
-      pickerService.openDocumentWithIdentity(),
-      throwsA(
-        predicate(
-          (error) =>
-              error is WorkbenchDocumentFileException &&
-              error.code == 'document.unsupported_format',
+      await expectLater(
+        pickerService.openDocumentWithIdentity(),
+        throwsA(
+          predicate(
+            (error) =>
+                error is WorkbenchDocumentFileException &&
+                error.code == 'document.unsupported_format',
+          ),
         ),
-      ),
-    );
-  });
+      );
+    },
+  );
 
   test('malformed picker bytes use the stable decode error code', () async {
     final picker = _FakePicker()
