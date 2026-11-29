@@ -29,12 +29,36 @@ jobs:
         with:
           path: flutter
 
+      - name: Check out accepted workspace baseline
+        uses: actions/checkout@v4
+        with:
+          repository: relgeo/workspace
+          ref: main
+          path: workspace
+          sparse-checkout: docs/integration-baseline.json
+          sparse-checkout-cone-mode: false
+
+      - name: Resolve accepted MCP revision
+        id: mcp
+        run: |
+          revision="$(node -e "const b=require('./workspace/docs/integration-baseline.json'); console.log(b.submodules.find(x => x.path === 'mcp')?.revision ?? '')")"
+          [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
+          gitlink="$(git -C workspace ls-tree HEAD mcp | awk '{print $3}')"
+          test "$gitlink" = "$revision"
+          root_revision="$(git -C workspace rev-parse HEAD)"
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
+          echo "root_revision=$root_revision" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Accepted workspace dependency baseline"
+            echo "- Workspace: `$root_revision`"
+            echo "- MCP: `$revision`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Check out MCP dependency
         uses: actions/checkout@v4
         with:
           repository: relgeo/mcp
-          # Keep the standalone sibling checkout on the validated workspace MCP baseline.
-          ref: ad3079bb9658ea44f58ae0a6872a042473e95626
+          ref: ${{ steps.mcp.outputs.revision }}
           path: mcp
           persist-credentials: false
 
@@ -79,12 +103,36 @@ jobs:
         with:
           path: flutter
 
+      - name: Check out accepted workspace baseline
+        uses: actions/checkout@v4
+        with:
+          repository: relgeo/workspace
+          ref: main
+          path: workspace
+          sparse-checkout: docs/integration-baseline.json
+          sparse-checkout-cone-mode: false
+
+      - name: Resolve accepted MCP revision
+        id: mcp
+        run: |
+          revision="$(node -e "const b=require('./workspace/docs/integration-baseline.json'); console.log(b.submodules.find(x => x.path === 'mcp')?.revision ?? '')")"
+          [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
+          gitlink="$(git -C workspace ls-tree HEAD mcp | awk '{print $3}')"
+          test "$gitlink" = "$revision"
+          root_revision="$(git -C workspace rev-parse HEAD)"
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
+          echo "root_revision=$root_revision" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Accepted workspace dependency baseline"
+            echo "- Workspace: `$root_revision`"
+            echo "- MCP: `$revision`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Check out MCP dependency
         uses: actions/checkout@v4
         with:
           repository: relgeo/mcp
-          # Keep the standalone sibling checkout on the validated workspace MCP baseline.
-          ref: ad3079bb9658ea44f58ae0a6872a042473e95626
+          ref: ${{ steps.mcp.outputs.revision }}
           path: mcp
           persist-credentials: false
 
@@ -115,48 +163,3 @@ jobs:
       - name: Build desktop application
         run: flutter build ${{ matrix.command }} --release --no-pub
 
-  notify-workspace:
-    name: Notify workspace after validated main CI
-    needs:
-      - quality
-      - desktop-build
-    if: >-
-      ${{
-        (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
-        github.ref == 'refs/heads/main' &&
-        needs.quality.result == 'success' &&
-        needs.desktop-build.result == 'success'
-      }}
-    runs-on: ubuntu-latest
-    steps:
-      - name: Dispatch validated submodule revision to workspace
-        uses: actions/github-script@v7
-        env:
-          WORKSPACE_DISPATCH_TOKEN: ${{ secrets.WORKSPACE_DISPATCH_TOKEN }}
-        with:
-          github-token: ${{ secrets.WORKSPACE_DISPATCH_TOKEN || github.token }}
-          script: |
-            if (!process.env.WORKSPACE_DISPATCH_TOKEN) {
-              core.setFailed(
-                'Missing WORKSPACE_DISPATCH_TOKEN. Configure a fine-grained token or GitHub App token with Contents: write on relgeo/workspace.'
-              );
-              return;
-            }
-
-            await github.rest.repos.createDispatchEvent({
-              owner: 'relgeo',
-              repo: 'workspace',
-              event_type: 'submodule_ci_succeeded',
-              client_payload: {
-                submodule: 'flutter',
-                repository: 'relgeo/flutter',
-                path: 'flutter',
-                sha: context.sha,
-                run_id: String(context.runId),
-                run_url: `https://github.com/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
-                workflow: '.github/workflows/flutter-ci.yml',
-                branch: context.ref
-              }
-            });
-
-            core.info(`Dispatched ${context.sha} to relgeo/workspace.`);

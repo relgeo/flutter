@@ -14,8 +14,6 @@ concurrency:
 
 env:
   FLUTTER_VERSION: 3.41.9
-  # Keep release artifacts joined to the workspace's current MCP gitlink.
-  MCP_REVISION: ad3079bb9658ea44f58ae0a6872a042473e95626
 
 jobs:
   validate:
@@ -24,6 +22,8 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
       prerelease: ${{ steps.version.outputs.prerelease }}
+      root_revision: ${{ steps.baseline.outputs.root_revision }}
+      mcp_revision: ${{ steps.baseline.outputs.mcp_revision }}
     steps:
       - name: Check out tagged Flutter source
         uses: actions/checkout@v4
@@ -31,6 +31,26 @@ jobs:
           ref: ${{ github.ref_name }}
           fetch-depth: 0
           path: flutter
+
+      - name: Check out accepted workspace baseline
+        uses: actions/checkout@v4
+        with:
+          repository: relgeo/workspace
+          ref: main
+          path: workspace
+          sparse-checkout: docs/integration-baseline.json
+          sparse-checkout-cone-mode: false
+
+      - name: Resolve accepted MCP revision
+        id: baseline
+        run: |
+          set -euo pipefail
+          revision="$(node -e "const b=require('./workspace/docs/integration-baseline.json'); console.log(b.submodules.find(x => x.path === 'mcp')?.revision ?? '')")"
+          [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
+          echo "mcp_revision=$revision" >> "$GITHUB_OUTPUT"
+          echo "root_revision=$(git -C workspace rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          gitlink="$(git -C workspace ls-tree HEAD mcp | awk '{print $3}')"
+          test "$gitlink" = "$revision"
 
       - name: Require release tag to point at main
         working-directory: flutter
@@ -77,11 +97,11 @@ jobs:
           ref: ${{ github.ref_name }}
           path: flutter
 
-      - name: Check out pinned MCP dependency
+      - name: Check out accepted MCP dependency
         uses: actions/checkout@v4
         with:
           repository: relgeo/mcp
-          ref: ${{ env.MCP_REVISION }}
+          ref: ${{ needs.validate.outputs.mcp_revision }}
           path: mcp
           persist-credentials: false
 
@@ -132,11 +152,11 @@ jobs:
           ref: ${{ github.ref_name }}
           path: flutter
 
-      - name: Check out pinned MCP dependency
+      - name: Check out accepted MCP dependency
         uses: actions/checkout@v4
         with:
           repository: relgeo/mcp
-          ref: ${{ env.MCP_REVISION }}
+          ref: ${{ needs.validate.outputs.mcp_revision }}
           path: mcp
           persist-credentials: false
 
@@ -288,7 +308,8 @@ jobs:
       - name: Create checksums and release manifest
         env:
           RELEASE_VERSION: ${{ needs.validate.outputs.version }}
-          MCP_REVISION: ${{ env.MCP_REVISION }}
+          MCP_REVISION: ${{ needs.validate.outputs.mcp_revision }}
+          WORKSPACE_REVISION: ${{ needs.validate.outputs.root_revision }}
           PRERELEASE: ${{ needs.validate.outputs.prerelease }}
         run: |
           cd release-assets
@@ -320,6 +341,7 @@ jobs:
           manifest = {
               'applicationVersion': os.environ['RELEASE_VERSION'],
               'flutterRevision': os.environ['GITHUB_SHA'],
+              'workspaceRevision': os.environ['WORKSPACE_REVISION'],
               'mcpRevision': os.environ['MCP_REVISION'],
               'specRevision': spec_revisions[0],
               'specDigest': spec_digests[0],
