@@ -25,12 +25,12 @@ jobs:
         working-directory: flutter
     steps:
       - name: Check out source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           path: flutter
 
       - name: Check out accepted workspace baseline
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: relgeo/workspace
           ref: main
@@ -56,7 +56,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Check out MCP dependency
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: relgeo/mcp
           ref: ${{ steps.mcp.outputs.revision }}
@@ -100,12 +100,12 @@ jobs:
         working-directory: flutter
     steps:
       - name: Check out source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           path: flutter
 
       - name: Check out accepted workspace baseline
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: relgeo/workspace
           ref: main
@@ -131,7 +131,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Check out MCP dependency
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: relgeo/mcp
           ref: ${{ steps.mcp.outputs.revision }}

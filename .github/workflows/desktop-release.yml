@@ -26,14 +26,14 @@ jobs:
       mcp_revision: ${{ steps.baseline.outputs.mcp_revision }}
     steps:
       - name: Check out tagged Flutter source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.ref_name }}
           fetch-depth: 0
           path: flutter
 
       - name: Check out accepted workspace baseline
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: relgeo/workspace
           ref: main
@@ -92,13 +92,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out Flutter source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.ref_name }}
           path: flutter
 
       - name: Check out accepted MCP dependency
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: relgeo/mcp
           ref: ${{ needs.validate.outputs.mcp_revision }}
@@ -147,13 +147,13 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - name: Check out Flutter source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.ref_name }}
           path: flutter
 
       - name: Check out accepted MCP dependency
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: relgeo/mcp
           ref: ${{ needs.validate.outputs.mcp_revision }}
