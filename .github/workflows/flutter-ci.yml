@@ -40,6 +40,7 @@ jobs:
 
       - name: Resolve accepted MCP revision
         id: mcp
+        shell: bash
         run: |
           revision="$(node -e "const b=require('../workspace/docs/integration-baseline.json'); console.log(b.submodules.find(x => x.path === 'mcp')?.revision ?? '')")"
           [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
@@ -114,6 +115,7 @@ jobs:
 
       - name: Resolve accepted MCP revision
         id: mcp
+        shell: bash
         run: |
           revision="$(node -e "const b=require('../workspace/docs/integration-baseline.json'); console.log(b.submodules.find(x => x.path === 'mcp')?.revision ?? '')")"
           [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
