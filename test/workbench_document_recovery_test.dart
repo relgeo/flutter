@@ -66,13 +66,16 @@ void main() {
     },
   );
 
-  test('corrupt recovery payload is discarded before the next launch', () async {
-    final storage = _FakeRecoveryStorage()..value = '{"documentId": 7}';
-    final store = WorkbenchDocumentRecoveryStore(storage: storage);
+  test(
+    'corrupt recovery payload is discarded before the next launch',
+    () async {
+      final storage = _FakeRecoveryStorage()..value = '{"documentId": 7}';
+      final store = WorkbenchDocumentRecoveryStore(storage: storage);
 
-    expect(await store.load(), isNull);
-    expect(storage.value, isNull);
-  });
+      expect(await store.load(), isNull);
+      expect(storage.value, isNull);
+    },
+  );
 
   test('blocked recovery storage never blocks editing lifecycle', () async {
     final storage = _FakeRecoveryStorage()..blocked = true;

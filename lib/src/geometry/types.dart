@@ -621,6 +621,7 @@ class ConstraintViolation {
   final double deviation;
   final String path;
   final List<String> involvedObjects;
+
   /// Stable diagnostic metadata shared with the Core Runtime boundary.
   final String? severity;
   final String? origin;

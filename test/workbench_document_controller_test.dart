@@ -83,10 +83,7 @@ void main() {
 
       controller.setParameters(
         values: const {'width': 40},
-        overrides: const {
-          'width': 100,
-          'unknown': 20,
-        },
+        overrides: const {'width': 100, 'unknown': 20},
         specs: const {
           'width': WorkbenchParameterSpec(
             id: 'width',

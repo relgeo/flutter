@@ -25,18 +25,14 @@ class WorkbenchImportDiagnostics {
       diagnostics.add(fromYamlError(message, sourceRevision: sourceRevision));
     }
     if (compilerException case final error?) {
-      diagnostics.add(
-        fromCompilerError(error, sourceRevision: sourceRevision),
-      );
+      diagnostics.add(fromCompilerError(error, sourceRevision: sourceRevision));
     } else if (compilerError case final message?) {
       diagnostics.add(
         fromCompilerError(message, sourceRevision: sourceRevision),
       );
     }
     if (fileError case final error?) {
-      diagnostics.addAll(
-        fromFileError(error, sourceRevision: sourceRevision),
-      );
+      diagnostics.addAll(fromFileError(error, sourceRevision: sourceRevision));
     }
     return diagnostics;
   }
@@ -59,9 +55,9 @@ class WorkbenchImportDiagnostics {
 
   static DocumentDiagnostic fromCompilerError(
     Object error, {
-      String? path,
-      String? sourceRevision,
-    }) {
+    String? path,
+    String? sourceRevision,
+  }) {
     final structuredCode = _field(error, 'code');
     final structuredMessage = _field(error, 'message');
     final message = structuredMessage ?? _message(error);
