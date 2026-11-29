@@ -45,11 +45,11 @@ jobs:
         id: baseline
         run: |
           set -euo pipefail
-          revision="$(node -e "const b=require('./workspace/docs/integration-baseline.json'); console.log(b.submodules.find(x => x.path === 'mcp')?.revision ?? '')")"
+          revision="$(node -e "const b=require('../workspace/docs/integration-baseline.json'); console.log(b.submodules.find(x => x.path === 'mcp')?.revision ?? '')")"
           [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
           echo "mcp_revision=$revision" >> "$GITHUB_OUTPUT"
-          echo "root_revision=$(git -C workspace rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          gitlink="$(git -C workspace ls-tree HEAD mcp | awk '{print $3}')"
+          echo "root_revision=$(git -C ../workspace rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          gitlink="$(git -C ../workspace ls-tree HEAD mcp | awk '{print $3}')"
           test "$gitlink" = "$revision"
 
       - name: Require release tag to point at main

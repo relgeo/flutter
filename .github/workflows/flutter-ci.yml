@@ -41,11 +41,11 @@ jobs:
       - name: Resolve accepted MCP revision
         id: mcp
         run: |
-          revision="$(node -e "const b=require('./workspace/docs/integration-baseline.json'); console.log(b.submodules.find(x => x.path === 'mcp')?.revision ?? '')")"
+          revision="$(node -e "const b=require('../workspace/docs/integration-baseline.json'); console.log(b.submodules.find(x => x.path === 'mcp')?.revision ?? '')")"
           [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
-          gitlink="$(git -C workspace ls-tree HEAD mcp | awk '{print $3}')"
+          gitlink="$(git -C ../workspace ls-tree HEAD mcp | awk '{print $3}')"
           test "$gitlink" = "$revision"
-          root_revision="$(git -C workspace rev-parse HEAD)"
+          root_revision="$(git -C ../workspace rev-parse HEAD)"
           echo "revision=$revision" >> "$GITHUB_OUTPUT"
           echo "root_revision=$root_revision" >> "$GITHUB_OUTPUT"
           {
@@ -115,11 +115,11 @@ jobs:
       - name: Resolve accepted MCP revision
         id: mcp
         run: |
-          revision="$(node -e "const b=require('./workspace/docs/integration-baseline.json'); console.log(b.submodules.find(x => x.path === 'mcp')?.revision ?? '')")"
+          revision="$(node -e "const b=require('../workspace/docs/integration-baseline.json'); console.log(b.submodules.find(x => x.path === 'mcp')?.revision ?? '')")"
           [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
-          gitlink="$(git -C workspace ls-tree HEAD mcp | awk '{print $3}')"
+          gitlink="$(git -C ../workspace ls-tree HEAD mcp | awk '{print $3}')"
           test "$gitlink" = "$revision"
-          root_revision="$(git -C workspace rev-parse HEAD)"
+          root_revision="$(git -C ../workspace rev-parse HEAD)"
           echo "revision=$revision" >> "$GITHUB_OUTPUT"
           echo "root_revision=$root_revision" >> "$GITHUB_OUTPUT"
           {
