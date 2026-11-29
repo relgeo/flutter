@@ -88,8 +88,9 @@ class WorkbenchDocumentRecoveryStore {
       final raw = await _storage.read();
       if (raw == null || raw.isEmpty) return null;
       final value = jsonDecode(raw);
-      if (value is! Map)
+      if (value is! Map) {
         throw const FormatException('invalid recovery payload');
+      }
       final source = value['source'];
       final documentId = value['documentId'];
       final path = value['path'];
