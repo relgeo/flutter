@@ -3,10 +3,10 @@
   "specVersion": "0.5",
   "sourceDirectory": "spec/id",
   "assetDirectory": "assets/relgeo_spec/v0.5",
-  "revision": "ad96e32028d8b919caafe274fc599fe9502f9421",
-  "sourceUrl": "https://github.com/relgeo/spec/tree/ad96e32028d8b919caafe274fc599fe9502f9421/id",
+  "revision": "5d0d1332bdd6762f395d8b49e3091983df0a5c9f",
+  "sourceUrl": "https://github.com/relgeo/spec/tree/5d0d1332bdd6762f395d8b49e3091983df0a5c9f/id",
   "digestAlgorithm": "sha256",
-  "digest": "sha256:407bbfbeec449f533609decdd88b1168b69f039aab38d342490f147febdbe9c6",
+  "digest": "sha256:7192623383cff4587499ada605ec2327db8273e8b981aea50c994542726bf44f",
   "fileCount": 35,
   "files": [
     {
@@ -36,8 +36,8 @@
     },
     {
       "path": "core/03-scene.md",
-      "bytes": 4107,
-      "sha256": "132029c834bdfe583ff1643fb6455797d10454bd70b773fff493e5ec9ff85f5b"
+      "bytes": 9118,
+      "sha256": "98e784922bc6d93c6b7eddbdd9e9152553e054ab6cbd5ded1ef489bfa9462f63"
     },
     {
       "path": "core/04-evaluation-order.md",
@@ -136,8 +136,8 @@
     },
     {
       "path": "presentation/25-views-sheets.md",
-      "bytes": 6520,
-      "sha256": "4069b23ee0a9ad6b4af77ad6d0da8b9d556fd846b4b758fef7f40d2d763318e5"
+      "bytes": 8773,
+      "sha256": "f20c6ac12adcf976075ddf49dbd793ae05b86fd7ede5139a8e59637e928e82d5"
     },
     {
       "path": "presentation/26-metadata.md",
