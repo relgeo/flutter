@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:relgeo_flutter/relgeo_flutter.dart';
+import '../geometry/types.dart' as geometry;
 import '../geometry/utils.dart' as geom;
 import 'render_hierarchy.dart';
 import 'render_presentational.dart';
@@ -380,8 +381,17 @@ class SvgExporter {
     ResolvedScene scene, {
     bool showConstruction = false,
     String? sheetId,
+    String? viewId,
+    double? minAutoSize,
     Set<String>? hiddenRoles,
   }) {
+    if (minAutoSize != null && (!minAutoSize.isFinite || minAutoSize < 0)) {
+      throw ArgumentError.value(
+        minAutoSize,
+        'minAutoSize',
+        'must be a finite non-negative number',
+      );
+    }
     final effectiveHiddenRoles = hiddenRoles ?? const {'construction'};
     if (sheetId != null && scene.sheets.containsKey(sheetId)) {
       return _generateSheetSVG(
@@ -392,16 +402,140 @@ class SvgExporter {
       );
     }
 
-    final bbox = scene.bbox;
+    final selectedView = viewId == null ? null : scene.views[viewId];
+    final objects = selectedView?.objects ?? scene.objects;
+    final presentationalScale = selectedView?.scaleFactor ?? scene.scaleFactor;
+    final renderBBox = selectedView == null
+        ? scene.bbox
+        : (objects.isEmpty
+              ? BoundingBox(
+                  x: selectedView.bbox.x / presentationalScale,
+                  y: selectedView.bbox.y / presentationalScale,
+                  width: selectedView.bbox.width / presentationalScale,
+                  height: selectedView.bbox.height / presentationalScale,
+                )
+              : geom.calculateBoundingBox(objects));
+    final padding = scene.padding;
+    final originDx = scene.origin == Origin.center
+        ? -(renderBBox.x + renderBBox.width / 2)
+        : 0.0;
+    final originDy = scene.origin == Origin.bottomLeft
+        ? -(renderBBox.y + renderBBox.height)
+        : scene.origin == Origin.center
+        ? -(renderBBox.y + renderBBox.height / 2)
+        : 0.0;
+    final orientationSign = scene.orientation == geometry.Orientation.yUp
+        ? -1.0
+        : 1.0;
+    final projectedCorners = [
+      (
+        x: (renderBBox.x + originDx) * presentationalScale,
+        y: (renderBBox.y + originDy) * presentationalScale * orientationSign,
+      ),
+      (
+        x: (renderBBox.right + originDx) * presentationalScale,
+        y: (renderBBox.y + originDy) * presentationalScale * orientationSign,
+      ),
+      (
+        x: (renderBBox.x + originDx) * presentationalScale,
+        y:
+            (renderBBox.bottom + originDy) *
+            presentationalScale *
+            orientationSign,
+      ),
+      (
+        x: (renderBBox.right + originDx) * presentationalScale,
+        y:
+            (renderBBox.bottom + originDy) *
+            presentationalScale *
+            orientationSign,
+      ),
+    ];
+    final projectedMinX = projectedCorners
+        .map((point) => point.x)
+        .reduce(math.min);
+    final projectedMinY = projectedCorners
+        .map((point) => point.y)
+        .reduce(math.min);
+    final projectedWidth =
+        projectedCorners.map((point) => point.x).reduce(math.max) -
+        projectedMinX;
+    final projectedHeight =
+        projectedCorners.map((point) => point.y).reduce(math.max) -
+        projectedMinY;
+    final minimum = minAutoSize ?? 0.0;
+    final autoWidth = math.max(projectedWidth, minimum);
+    final autoHeight = math.max(projectedHeight, minimum);
+    final frameWidth = scene.widthExplicit
+        ? scene.width!
+        : scene.heightExplicit
+        ? math.max(projectedWidth, minimum) *
+                  (scene.height! > padding * 2 && projectedHeight > 0
+                      ? (scene.height! - padding * 2) / projectedHeight
+                      : 1) +
+              padding * 2
+        : autoWidth + padding * 2;
+    final frameHeight = scene.heightExplicit
+        ? scene.height!
+        : scene.widthExplicit
+        ? math.max(projectedHeight, minimum) *
+                  (scene.width! > padding * 2 && projectedWidth > 0
+                      ? (scene.width! - padding * 2) / projectedWidth
+                      : 1) +
+              padding * 2
+        : autoHeight + padding * 2;
+    final innerWidth = math.max(frameWidth - padding * 2, 0);
+    final innerHeight = math.max(frameHeight - padding * 2, 0);
+    final horizontal = scene.alignment.endsWith('Left')
+        ? 0.0
+        : scene.alignment.endsWith('Right')
+        ? innerWidth - projectedWidth
+        : (innerWidth - projectedWidth) / 2;
+    final vertical = scene.alignment.startsWith('top')
+        ? 0.0
+        : scene.alignment.startsWith('bottom')
+        ? innerHeight - projectedHeight
+        : (innerHeight - projectedHeight) / 2;
+    final translateX = padding + horizontal - projectedMinX;
+    final translateY = padding + vertical - projectedMinY;
+    final presentationTransform =
+        'translate($translateX, $translateY) scale(1, $orientationSign) translate(${originDx * presentationalScale}, ${originDy * presentationalScale}) scale($presentationalScale)';
+    final renderScene = selectedView == null
+        ? scene
+        : ResolvedScene(
+            unit: scene.unit,
+            orientation: scene.orientation,
+            origin: scene.origin,
+            autoSize: scene.autoSize,
+            padding: scene.padding,
+            scale: scene.scale,
+            scaleFactor: scene.scaleFactor,
+            presentationScale: scene.presentationScale,
+            selectedViewId: scene.selectedViewId,
+            width: scene.width,
+            height: scene.height,
+            widthExplicit: scene.widthExplicit,
+            heightExplicit: scene.heightExplicit,
+            alignment: scene.alignment,
+            presentationBbox: scene.presentationBbox,
+            objects: objects,
+            parameters: scene.parameters,
+            values: scene.values,
+            bbox: renderBBox,
+            meta: scene.meta,
+            violations: scene.violations,
+            sheets: scene.sheets,
+            views: scene.views,
+          );
     final buf = StringBuffer();
 
     buf.writeln('<?xml version="1.0" encoding="UTF-8" standalone="no"?>');
     buf.writeln('<svg xmlns="http://www.w3.org/2000/svg"');
     buf.writeln(
-      '     width="${bbox.width}${scene.unit.name}" height="${bbox.height}${scene.unit.name}"',
+      '     width="$frameWidth${scene.unit.name}" height="$frameHeight${scene.unit.name}"',
     );
     buf.writeln(
-      '     viewBox="${bbox.x} ${bbox.y} ${bbox.width} ${bbox.height}">',
+      '     viewBox="0 0 $frameWidth $frameHeight" overflow="visible">',
     );
     buf.writeln('  <!-- Generated by RelGeo CAD Workbench v0.5 -->');
     buf.writeln('  <rect width="100%" height="100%" fill="#0F172A" />');
@@ -546,7 +680,7 @@ class SvgExporter {
         case ResolvedPoint(:final x, :final y):
           final size = _pointSize(
             meta,
-            scene,
+            renderScene,
             presentationalScale: presentationalScale,
           );
           final pointShape = _pointShape(meta);
@@ -573,7 +707,7 @@ class SvgExporter {
         case ResolvedDimension():
           _writeDimension(
             out,
-            scene: scene,
+            scene: renderScene,
             dim: obj,
             meta: meta,
             indent: '  ',
@@ -581,7 +715,7 @@ class SvgExporter {
         case ResolvedAnnotation():
           _writeAnnotation(
             out,
-            scene: scene,
+            scene: renderScene,
             annotation: obj,
             meta: meta,
             indent: '  ',
@@ -594,11 +728,17 @@ class SvgExporter {
       }
     }
 
+    buf.writeln('  <g transform="$presentationTransform">');
     RenderHierarchy.renderRootedObjects(
-      objects: scene.objects,
-      objectLookup: scene.objects,
+      objects: renderScene.objects,
+      objectLookup: renderScene.objects,
       shouldRenderRole: shouldRenderRole,
-      renderPrimitive: (obj, meta) => writePrimitive(buf, obj, meta),
+      renderPrimitive: (obj, meta) => writePrimitive(
+        buf,
+        obj,
+        meta,
+        presentationalScale: presentationalScale,
+      ),
       withTransformScope: (transforms, renderChild) {
         final transform = RenderHierarchy.transformToSvg(transforms);
         if (transform != null) {
@@ -610,6 +750,8 @@ class SvgExporter {
         }
       },
     );
+
+    buf.writeln('  </g>');
 
     buf.writeln('</svg>');
     return buf.toString();

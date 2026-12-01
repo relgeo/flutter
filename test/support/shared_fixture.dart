@@ -75,6 +75,29 @@ bool hasSharedFixtures() {
   return _sharedFixtureCandidates().any((candidate) => candidate.existsSync());
 }
 
+bool hasSharedSceneScaleFixtures() {
+  return _sharedFixtureCandidates().any(
+    (candidate) =>
+        File('${candidate.path}/scene-scale/manifest.json').existsSync(),
+  );
+}
+
+Map<String, dynamic> loadSharedSceneScaleManifest() {
+  final file = sharedFixtureFile('scene-scale', 'manifest.json');
+  if (!file.existsSync()) {
+    throw StateError('Shared scene-scale manifest not found: ${file.path}.');
+  }
+  return jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
+}
+
+Map<dynamic, dynamic> loadSharedSceneScaleFixture(String name) {
+  final file = sharedFixtureFile('scene-scale', name);
+  if (!file.existsSync()) {
+    throw StateError('Shared scene-scale fixture not found: ${file.path}.');
+  }
+  return loadYaml(file.readAsStringSync()) as Map<dynamic, dynamic>;
+}
+
 List<Directory> _sharedFixtureCandidates() {
   final configuredRoot = Platform.environment['RELGEO_FIXTURE_ROOT'];
   final candidates = <Directory>[];

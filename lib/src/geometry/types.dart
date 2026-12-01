@@ -649,6 +649,24 @@ class ResolvedScene {
   final Origin origin;
   final bool autoSize;
   final double padding;
+
+  /// Raw scene presentation scale from the DSL, retained for semantic parity.
+  final dynamic scale;
+
+  /// Numeric scene presentation scale; world-space geometry is never changed.
+  final double scaleFactor;
+
+  /// Effective scale after optional view selection.
+  final double presentationScale;
+  final String? selectedViewId;
+
+  /// Explicit DSL frame dimensions; omitted dimensions are computed by renderers.
+  final double? width;
+  final double? height;
+  final bool widthExplicit;
+  final bool heightExplicit;
+  final String alignment;
+  final BoundingBox? presentationBbox;
   final Map<String, ResolvedObject> objects;
   final Map<String, dynamic> parameters;
   final Map<String, dynamic> values;
@@ -664,6 +682,16 @@ class ResolvedScene {
     this.origin = Origin.topLeft,
     this.autoSize = true,
     this.padding = 20.0,
+    this.scale = '1:1',
+    this.scaleFactor = 1.0,
+    this.presentationScale = 1.0,
+    this.selectedViewId,
+    this.width,
+    this.height,
+    this.widthExplicit = false,
+    this.heightExplicit = false,
+    this.alignment = 'center',
+    this.presentationBbox,
     required this.objects,
     required this.parameters,
     required this.values,

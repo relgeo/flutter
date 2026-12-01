@@ -41,6 +41,18 @@ class TextMetricsProvider {
   }
 }
 
+class SceneContractException implements Exception {
+  final String code;
+  final String path;
+  final String message;
+  String get phase => 'validate';
+
+  const SceneContractException(this.code, this.path, this.message);
+
+  @override
+  String toString() => '$code at $path: $message';
+}
+
 double _parseTypographicScalar(dynamic raw, double defaultValue) {
   if (raw is num) return raw.toDouble();
   if (raw is! String) return defaultValue;
@@ -60,6 +72,7 @@ class ResolveOptions {
   final String? profile;
   final Map<String, dynamic>? overrides;
   final TextMetricsProvider? textMetrics;
+  final String? viewId;
   final String mode; // 'compile' | 'validate' | 'editor'
 
   ResolveOptions({
@@ -67,6 +80,7 @@ class ResolveOptions {
     this.profile,
     this.overrides,
     this.textMetrics,
+    this.viewId,
     this.mode = 'compile',
   });
 }
@@ -3568,19 +3582,166 @@ Meta? _metaFromDynamic(dynamic raw) {
   return Meta.fromJson(Map<String, dynamic>.from(raw));
 }
 
-double _parseScale(dynamic scale) {
+double _parseScale(dynamic scale, {String path = 'scene.scale'}) {
   if (scale == null) return 1.0;
-  if (scale is num) return scale.toDouble();
-  final str = scale.toString().trim();
-  final parts = str.split(':');
-  if (parts.length == 2) {
-    final numVal = double.tryParse(parts[0]);
-    final denVal = double.tryParse(parts[1]);
-    if (numVal != null && denVal != null && denVal != 0) {
-      return numVal / denVal;
+
+  double? value;
+  if (scale is num) {
+    value = scale.toDouble();
+  } else if (scale is String) {
+    final raw = scale.trim();
+    final ratioParts = raw.split(':');
+    if (ratioParts.length == 2) {
+      final numerator = double.tryParse(ratioParts[0].trim());
+      final denominator = double.tryParse(ratioParts[1].trim());
+      if (numerator != null &&
+          denominator != null &&
+          numerator.isFinite &&
+          denominator.isFinite &&
+          numerator > 0 &&
+          denominator > 0) {
+        value = numerator / denominator;
+      }
+    } else if (ratioParts.length == 1) {
+      value = double.tryParse(raw);
     }
   }
-  return double.tryParse(str) ?? 1.0;
+
+  if (value == null || !value.isFinite || value <= 0) {
+    throw SceneContractException(
+      'INVALID_SCENE_SCALE',
+      path,
+      'Scale must be a positive finite number or ratio A:B.',
+    );
+  }
+  return value;
+}
+
+double _parseViewScale(dynamic scale) {
+  if (scale == null) return 1.0;
+  if (scale is num) {
+    final value = scale.toDouble();
+    return value.isFinite && value > 0 ? value : 1.0;
+  }
+  final raw = scale.toString().trim();
+  final parts = raw.split(':');
+  if (parts.length == 2) {
+    final numerator = double.tryParse(parts[0]);
+    final denominator = double.tryParse(parts[1]);
+    if (numerator != null &&
+        denominator != null &&
+        numerator > 0 &&
+        denominator > 0) {
+      final value = numerator / denominator;
+      return value.isFinite && value > 0 ? value : 1.0;
+    }
+  }
+  final value = double.tryParse(raw);
+  return value != null && value.isFinite && value > 0 ? value : 1.0;
+}
+
+double _parseSceneLength(
+  dynamic raw,
+  LengthUnit targetUnit, {
+  required String path,
+}) {
+  double? value;
+  if (raw is num) {
+    value = raw.toDouble();
+  } else if (raw is String) {
+    final match = RegExp(
+      r'^([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)(px|mm|cm|m|in|ip)?$',
+    ).firstMatch(raw.trim());
+    if (match != null) {
+      final magnitude = double.tryParse(match.group(1)!);
+      final suffix = match.group(2);
+      if (magnitude != null && magnitude.isFinite) {
+        if (suffix == null) {
+          value = magnitude;
+        } else {
+          final pxFactor = switch (suffix) {
+            'px' => 1.0,
+            'mm' => mmToPx,
+            'cm' => cmToPx,
+            'm' => mToPx,
+            'in' || 'ip' => inToPx,
+            _ => double.nan,
+          };
+          value = convertFromPx(magnitude * pxFactor, targetUnit);
+        }
+      }
+    }
+  }
+
+  if (value == null || !value.isFinite || value <= 0) {
+    throw SceneContractException(
+      'INVALID_SCENE_DIMENSION',
+      path,
+      'Dimension must be a positive finite length.',
+    );
+  }
+  return value;
+}
+
+const _sceneAlignments = {
+  'center',
+  'topLeft',
+  'topRight',
+  'bottomLeft',
+  'bottomRight',
+  'topCenter',
+  'bottomCenter',
+  'centerLeft',
+  'centerRight',
+};
+
+void _validateSceneContract(Map? scene, LengthUnit targetUnit) {
+  if (scene == null) return;
+
+  if (scene.containsKey('scale')) {
+    if (scene['scale'] == null) {
+      throw const SceneContractException(
+        'INVALID_SCENE_SCALE',
+        'scene.scale',
+        'Scale must be a positive finite number or ratio A:B.',
+      );
+    }
+    _parseScale(scene['scale']);
+  }
+
+  for (final field in const ['width', 'height']) {
+    if (scene.containsKey(field)) {
+      _parseSceneLength(scene[field], targetUnit, path: 'scene.$field');
+    }
+  }
+
+  final alignment = scene['alignment'];
+  if (scene.containsKey('alignment') && !_sceneAlignments.contains(alignment)) {
+    throw const SceneContractException(
+      'INVALID_SCENE_ALIGNMENT',
+      'scene.alignment',
+      'Alignment must be one of the nine supported point anchors.',
+    );
+  }
+
+  final hasWidth = scene.containsKey('width');
+  final hasHeight = scene.containsKey('height');
+  final expectedAutoSize = !(hasWidth && hasHeight);
+  final autoSize = scene['autoSize'];
+  if (scene.containsKey('autoSize') && autoSize is! bool) {
+    throw const SceneContractException(
+      'INVALID_VALUE',
+      'scene.autoSize',
+      'autoSize must be a boolean.',
+    );
+  }
+  if (autoSize is bool && autoSize != expectedAutoSize) {
+    throw SceneContractException(
+      'SCENE_AUTOSIZE_CONSTRAINT',
+      'scene.autoSize',
+      'Expected autoSize to be $expectedAutoSize for the supplied dimensions.',
+    );
+  }
 }
 
 Map<String, ResolvedView> _resolveViews(
@@ -3627,7 +3788,7 @@ Map<String, ResolvedView> _resolveViews(
     final viewObjects = <String, ResolvedObject>{};
     collectSubtree(targetId, viewObjects, allowedRoles);
 
-    final scaleFactor = _parseScale(viewDef['scale']);
+    final scaleFactor = _parseViewScale(viewDef['scale']);
     final bbox = geom.calculateBoundingBox(
       viewObjects,
       ignoreRoles: const ['construction', 'guide', 'centerline', 'hidden'],
@@ -3772,6 +3933,7 @@ ResolvedScene resolveGeometry(
       (sceneBlock?['unit'] != null
           ? LengthUnit.values.byName(sceneBlock!['unit'].toString())
           : LengthUnit.px);
+  _validateSceneContract(sceneBlock, targetUnit);
   final textMetrics = opt.textMetrics ?? TextMetricsProvider();
 
   final scalars = resolveValues(doc, opt);
@@ -3904,14 +4066,56 @@ ResolvedScene resolveGeometry(
     targetUnit,
   );
 
+  final rawSceneScale = sceneBlock?['scale'] ?? '1:1';
+  final sceneScaleFactor = _parseScale(rawSceneScale);
+  final selectedViewId =
+      opt.viewId != null && resolvedViews.containsKey(opt.viewId)
+      ? opt.viewId
+      : null;
+  final selectedView = selectedViewId == null
+      ? null
+      : resolvedViews[selectedViewId];
+  final presentationScale = selectedView?.scaleFactor ?? sceneScaleFactor;
+  final presentationBbox =
+      selectedView?.bbox ??
+      BoundingBox(
+        x: bbox.x * sceneScaleFactor,
+        y: bbox.y * sceneScaleFactor,
+        width: bbox.width * sceneScaleFactor,
+        height: bbox.height * sceneScaleFactor,
+      );
+  final explicitWidth = sceneBlock?.containsKey('width') ?? false
+      ? _parseSceneLength(sceneBlock!['width'], targetUnit, path: 'scene.width')
+      : null;
+  final explicitHeight = sceneBlock?.containsKey('height') ?? false
+      ? _parseSceneLength(
+          sceneBlock!['height'],
+          targetUnit,
+          path: 'scene.height',
+        )
+      : null;
+
   return ResolvedScene(
     unit: targetUnit,
     orientation: _parseOrientation(sceneBlock?['orientation']),
     origin: _parseOrigin(sceneBlock?['origin']),
-    autoSize: sceneBlock?['autoSize'] as bool? ?? true,
+    autoSize:
+        sceneBlock?['autoSize'] as bool? ??
+        !((sceneBlock?.containsKey('width') ?? false) &&
+            (sceneBlock?.containsKey('height') ?? false)),
     padding: sceneBlock?['padding'] != null
         ? normalizeUnit(sceneBlock!['padding'], targetUnit) as double
         : normalizeUnit('20px', targetUnit) as double,
+    scale: rawSceneScale,
+    scaleFactor: sceneScaleFactor,
+    presentationScale: presentationScale,
+    selectedViewId: selectedViewId,
+    width: explicitWidth,
+    height: explicitHeight,
+    widthExplicit: sceneBlock?.containsKey('width') ?? false,
+    heightExplicit: sceneBlock?.containsKey('height') ?? false,
+    alignment: sceneBlock?['alignment']?.toString() ?? 'center',
+    presentationBbox: presentationBbox,
     objects: sortedObjects,
     parameters: Map<String, dynamic>.from(doc['parameters'] ?? {}),
     values: {

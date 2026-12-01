@@ -869,6 +869,8 @@ void main() {
           'origin': 'center',
           'padding': '10mm',
           'autoSize': false,
+          'width': 100,
+          'height': 50,
         },
         'meta': {'title': 'Test Scene'},
         'objects': {
