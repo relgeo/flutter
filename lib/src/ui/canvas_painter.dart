@@ -7,6 +7,7 @@ import 'render_hierarchy.dart';
 import 'render_presentational.dart';
 import 'render_style.dart';
 import 'render_typography.dart';
+import 'render_policy.dart';
 import 'relgeo_theme_extension.dart';
 import 'workbench_visual_profile.dart';
 
@@ -58,6 +59,7 @@ class CanvasPainter extends CustomPainter {
   final Set<String> hiddenRoles;
   final WorkbenchVisualProfile visualProfile;
   final RelGeoThemeExtension? themeTokens;
+  final RenderRequest? request;
   double _activeSheetPresentationalScale = 1.0;
 
   CanvasPainter({
@@ -71,8 +73,16 @@ class CanvasPainter extends CustomPainter {
     Set<String>? hiddenRoles,
     WorkbenchVisualProfile? visualProfile,
     this.themeTokens,
+    this.request,
   }) : hiddenRoles = hiddenRoles ?? const {'construction'},
        visualProfile = visualProfile ?? WorkbenchVisualProfile.cad;
+
+  ResolvedRenderPolicy get renderPolicy => RenderPolicyResolver.resolve(
+    scene,
+    request: request,
+    legacyShowConstruction: showConstruction,
+    legacyHiddenRoles: hiddenRoles,
+  );
 
   Color _themeRoleColor(String role, Color fallback) {
     final profileColor = visualProfile.roleColor(role);
@@ -101,9 +111,7 @@ class CanvasPainter extends CustomPainter {
       themeTokens?.diagnosticOverlayColor ?? _canvasOverlayColor;
 
   bool _shouldRenderRole(String role) {
-    if (role == 'construction' && showConstruction) return true;
-    if (hiddenRoles.contains(role)) return false;
-    return true;
+    return renderPolicy.roleAllowed(role, legacyHiddenRoles: hiddenRoles);
   }
 
   BoundingBox get _displayBounds {
@@ -132,7 +140,8 @@ class CanvasPainter extends CustomPainter {
 
     // ─── Constraint Violations overlay ───────
 
-    if (scene.violations.isNotEmpty) {
+    if (scene.violations.isNotEmpty &&
+        (request == null || renderPolicy.visibility.diagnostics)) {
       _paintViolations(canvas);
     }
 
@@ -276,13 +285,15 @@ class CanvasPainter extends CustomPainter {
     Map<String, ResolvedObject> objectLookup,
   ) {
     for (final obj in objects.values) {
-      if (!obj.meta.visible) continue;
-      if (!_shouldRenderRole(obj.meta.role)) continue;
+      if (!renderPolicy.isVisible(obj, legacyHiddenRoles: hiddenRoles)) {
+        continue;
+      }
       _paintResolvedObject(canvas, obj, objectLookup);
     }
   }
 
   void _paintPrimitiveObject(Canvas canvas, ResolvedObject obj, Meta meta) {
+    if (!renderPolicy.isVisible(obj, legacyHiddenRoles: hiddenRoles)) return;
     canvas.save();
     if (obj.transforms.isNotEmpty) {
       for (final op in obj.transforms) {
@@ -359,6 +370,7 @@ class CanvasPainter extends CustomPainter {
     ResolvedObject obj,
     Map<String, ResolvedObject> objectLookup,
   ) {
+    if (!renderPolicy.isVisible(obj, legacyHiddenRoles: hiddenRoles)) return;
     canvas.save();
     if (obj.transforms.isNotEmpty) {
       for (final op in obj.transforms) {
@@ -890,6 +902,7 @@ class CanvasPainter extends CustomPainter {
         oldDelegate.zoomScale != zoomScale ||
         oldDelegate.showConstruction != showConstruction ||
         oldDelegate.sheetId != sheetId ||
+        oldDelegate.request != request ||
         !setEquals(oldDelegate.hiddenRoles, hiddenRoles);
   }
 
@@ -941,10 +954,16 @@ class CanvasPainter extends CustomPainter {
           0.01,
       0.5,
     );
-    final markerSize = (explicitSize ?? defaultSize) / pointScale;
+    final configuredSize = renderPolicy.pointSizeFor(pt.meta, scene);
+    final markerSize =
+        (explicitSize ?? (configuredSize > 0 ? configuredSize : defaultSize)) /
+        pointScale;
     final pointShape = pt.meta.extra['pointShape']?.toString().trim() ?? 'plus';
 
-    if (pointShape == 'circle') {
+    if (pointShape == 'circle' ||
+        pointShape == 'dot' ||
+        pointShape == 'square' ||
+        pointShape == 'diamond') {
       final fillPaint = pt.meta.fill != null
           ? getPaintForMeta(pt.meta, isFill: true)
           : (paint.color.a > 0
@@ -959,6 +978,40 @@ class CanvasPainter extends CustomPainter {
               ..color = Colors.transparent
               ..style = PaintingStyle.stroke
               ..strokeWidth = 0);
+      if (pointShape == 'square' || pointShape == 'diamond') {
+        final path = Path();
+        if (pointShape == 'square') {
+          path.addRect(
+            Rect.fromCenter(
+              center: Offset(x, y),
+              width: markerSize * 2,
+              height: markerSize * 2,
+            ),
+          );
+        } else {
+          path
+            ..moveTo(x, y - markerSize)
+            ..lineTo(x + markerSize, y)
+            ..lineTo(x, y + markerSize)
+            ..lineTo(x - markerSize, y)
+            ..close();
+        }
+        canvas.drawPath(path, fillPaint);
+        if (strokePaint.color.a > 0 && strokePaint.strokeWidth > 0) {
+          canvas.drawPath(path, strokePaint);
+        }
+        return;
+      }
+      if (pointShape == 'dot') {
+        canvas.drawCircle(
+          Offset(x, y),
+          markerSize,
+          Paint()
+            ..color = paint.color
+            ..style = PaintingStyle.fill,
+        );
+        return;
+      }
       canvas.drawCircle(Offset(x, y), markerSize, fillPaint);
       if (strokePaint.color.a > 0 && strokePaint.strokeWidth > 0) {
         canvas.drawCircle(Offset(x, y), markerSize, strokePaint);
@@ -1690,14 +1743,20 @@ class CanvasPainter extends CustomPainter {
   }
 
   List<double> getDashPatternForMeta(Meta meta) {
-    return RenderStyle.dashPatternForMeta(meta, zoomScale: zoomScale);
+    return RenderStyle.dashPatternForMeta(
+      renderPolicy.resolveMeta(meta, scene),
+      zoomScale: zoomScale,
+    );
   }
 
   Paint getPaintForMeta(Meta meta, {required bool isFill}) {
+    final resolvedMeta = renderPolicy.resolveMeta(meta, scene);
     return RenderStyle.paintForMeta(
-      meta,
+      resolvedMeta,
       isFill: isFill,
       zoomScale: zoomScale,
+      finalOutputPalette:
+          request != null && renderPolicy.mode == RenderMode.renderedView,
       fallbackRoleColor: _themeRoleColor(
         meta.role,
         visualProfile.roleColor(meta.role),

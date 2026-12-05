@@ -147,6 +147,88 @@ void main() {
     },
   );
 
+  test('export frame and scale fill omitted scene presentation values', () {
+    final scene = ResolvedScene(
+      unit: LengthUnit.mm,
+      objects: {
+        'line': ResolvedLine(
+          id: 'line',
+          meta: Meta(),
+          x1: 0,
+          y1: 0,
+          x2: 40,
+          y2: 20,
+        ),
+      },
+      parameters: const {},
+      values: const {},
+      bbox: const BoundingBox(x: 0, y: 0, width: 40, height: 20),
+    );
+
+    final svg = SvgExporter.generateSVG(
+      scene,
+      request: const RenderRequest(
+        export: ExportConfig(
+          scale: '1:2',
+          frame: ExportFrame(
+            width: 100,
+            height: 80,
+            padding: 5,
+            alignment: 'topLeft',
+          ),
+        ),
+      ),
+    );
+
+    expect(svg, contains('width="100.0mm" height="80.0mm"'));
+    expect(svg, contains('scale(0.5)'));
+    expect(svg, contains('translate(5.0, 5.0)'));
+  });
+
+  test(
+    'authored scene frame and scale take precedence over export defaults',
+    () {
+      final scene = ResolvedScene(
+        unit: LengthUnit.mm,
+        scale: '1:4',
+        scaleFactor: 0.25,
+        scaleExplicit: true,
+        width: 80,
+        height: 50,
+        widthExplicit: true,
+        heightExplicit: true,
+        alignment: 'bottomRight',
+        alignmentExplicit: true,
+        objects: {
+          'line': ResolvedLine(
+            id: 'line',
+            meta: Meta(),
+            x1: 0,
+            y1: 0,
+            x2: 40,
+            y2: 20,
+          ),
+        },
+        parameters: const {},
+        values: const {},
+        bbox: const BoundingBox(x: 0, y: 0, width: 40, height: 20),
+      );
+
+      final svg = SvgExporter.generateSVG(
+        scene,
+        request: const RenderRequest(
+          export: ExportConfig(
+            scale: 2,
+            frame: ExportFrame(width: 100, height: 100, alignment: 'topLeft'),
+          ),
+        ),
+      );
+
+      expect(svg, contains('width="80.0mm" height="50.0mm"'));
+      expect(svg, contains('scale(0.25)'));
+    },
+  );
+
   test('svg exporter uses final-output default role palette baseline', () {
     final scene = ResolvedScene(
       unit: LengthUnit.mm,

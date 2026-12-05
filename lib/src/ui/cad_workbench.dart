@@ -975,8 +975,16 @@ objects:
       if (scene == null) throw Exception('Scene belum dikompilasi.');
       final svg = SvgExporter.generateSVG(
         scene,
-        hiddenRoles: _overlayController.hiddenRoles,
-        sheetId: sheetId,
+        request: RenderRequest(
+          export: ExportConfig(
+            target: sheetId == null
+                ? const RenderTarget.scene()
+                : RenderTarget.sheet(sheetId),
+            // Export is an explicit output request. Preview role filters and
+            // overlay preferences are intentionally not copied implicitly.
+            visibility: const RenderVisibility(),
+          ),
+        ),
       );
       if (svg.isEmpty) throw Exception('Hasil kompilasi kosong.');
 

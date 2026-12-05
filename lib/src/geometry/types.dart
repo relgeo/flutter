@@ -86,6 +86,9 @@ class Meta {
       'finish',
       'tolerance',
     };
+    final parsedExtra = Map<String, dynamic>.from(json)
+      ..removeWhere((key, _) => knownKeys.contains(key));
+    if (json.containsKey('visible')) parsedExtra['visibleExplicit'] = true;
     return Meta(
       visible: json['visible'] as bool? ?? true,
       stroke: json['stroke'] as String?,
@@ -103,8 +106,7 @@ class Meta {
       quantity: json['quantity'] as int?,
       finish: json['finish'] as String?,
       tolerance: json['tolerance'] as String?,
-      extra: Map<String, dynamic>.from(json)
-        ..removeWhere((key, _) => knownKeys.contains(key)),
+      extra: parsedExtra,
     );
   }
 }
@@ -653,6 +655,9 @@ class ResolvedScene {
   /// Raw scene presentation scale from the DSL, retained for semantic parity.
   final dynamic scale;
 
+  /// Whether `scene.scale` was authored explicitly in the DSL.
+  final bool scaleExplicit;
+
   /// Numeric scene presentation scale; world-space geometry is never changed.
   final double scaleFactor;
 
@@ -666,6 +671,7 @@ class ResolvedScene {
   final bool widthExplicit;
   final bool heightExplicit;
   final String alignment;
+  final bool alignmentExplicit;
   final BoundingBox? presentationBbox;
   final Map<String, ResolvedObject> objects;
   final Map<String, dynamic> parameters;
@@ -683,6 +689,7 @@ class ResolvedScene {
     this.autoSize = true,
     this.padding = 20.0,
     this.scale = '1:1',
+    this.scaleExplicit = false,
     this.scaleFactor = 1.0,
     this.presentationScale = 1.0,
     this.selectedViewId,
@@ -691,6 +698,7 @@ class ResolvedScene {
     this.widthExplicit = false,
     this.heightExplicit = false,
     this.alignment = 'center',
+    this.alignmentExplicit = false,
     this.presentationBbox,
     required this.objects,
     required this.parameters,

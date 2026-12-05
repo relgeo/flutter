@@ -120,12 +120,15 @@ class SvgExporter {
     Meta meta,
     ResolvedScene scene, {
     double presentationalScale = 1.0,
+    ResolvedRenderPolicy? policy,
   }) {
     final raw = meta.extra['pointSize'];
     final parsed = raw == null ? null : double.tryParse(raw.toString());
     if (parsed != null && parsed.isFinite) {
       return parsed / presentationalScale;
     }
+    final configured = policy?.pointSizeFor(meta, scene) ?? 0.0;
+    if (configured > 0) return configured / presentationalScale;
     final bbox = scene.bbox;
     final maxDim = math.sqrt(
       bbox.width * bbox.width + bbox.height * bbox.height,
@@ -379,12 +382,34 @@ class SvgExporter {
 
   static String generateSVG(
     ResolvedScene scene, {
+    RenderRequest? request,
     bool showConstruction = false,
     String? sheetId,
     String? viewId,
     double? minAutoSize,
     Set<String>? hiddenRoles,
   }) {
+    final effectiveHiddenRoles = <String>{
+      ...?hiddenRoles,
+      if (!showConstruction) 'construction',
+    };
+    final policy = RenderPolicyResolver.resolve(
+      scene,
+      request: request,
+      legacyShowConstruction: showConstruction,
+      legacyHiddenRoles: effectiveHiddenRoles,
+    );
+    final requestedTarget = policy.target;
+    final effectiveSheetId =
+        sheetId ??
+        (requestedTarget.kind == RenderTargetKind.sheet
+            ? requestedTarget.id
+            : null);
+    final effectiveViewId =
+        viewId ??
+        (requestedTarget.kind == RenderTargetKind.view
+            ? requestedTarget.id
+            : null);
     if (minAutoSize != null && (!minAutoSize.isFinite || minAutoSize < 0)) {
       throw ArgumentError.value(
         minAutoSize,
@@ -392,17 +417,62 @@ class SvgExporter {
         'must be a finite non-negative number',
       );
     }
-    final effectiveHiddenRoles = hiddenRoles ?? const {'construction'};
-    if (sheetId != null && scene.sheets.containsKey(sheetId)) {
+    final export = request?.export;
+    final frame = export?.frame;
+    final dslScaleExplicit =
+        scene.scaleExplicit || scene.scale.toString() != '1:1';
+    final dslAlignmentExplicit =
+        scene.alignmentExplicit || scene.alignment != 'center';
+    final sceneForExport = ResolvedScene(
+      unit: scene.unit,
+      orientation: scene.orientation,
+      origin: scene.origin,
+      autoSize: scene.autoSize,
+      padding: frame?.padding ?? scene.padding,
+      scale: !dslScaleExplicit && export?.scale != null
+          ? export!.scale
+          : scene.scale,
+      scaleFactor: !dslScaleExplicit && export?.scale != null
+          ? _parseExportScale(export!.scale!)
+          : scene.scaleFactor,
+      presentationScale: scene.presentationScale,
+      selectedViewId: scene.selectedViewId,
+      width: scene.widthExplicit ? scene.width : frame?.width ?? scene.width,
+      height: scene.heightExplicit
+          ? scene.height
+          : frame?.height ?? scene.height,
+      widthExplicit: scene.widthExplicit || frame?.width != null,
+      heightExplicit: scene.heightExplicit || frame?.height != null,
+      alignment: dslAlignmentExplicit
+          ? scene.alignment
+          : frame?.alignment ?? scene.alignment,
+      alignmentExplicit: dslAlignmentExplicit || frame?.alignment != null,
+      objects: scene.objects,
+      parameters: scene.parameters,
+      values: scene.values,
+      bbox: scene.bbox,
+      meta: scene.meta,
+      violations: scene.violations,
+      sheets: scene.sheets,
+      views: scene.views,
+    );
+    scene = sceneForExport;
+    if (effectiveSheetId != null &&
+        scene.sheets.containsKey(effectiveSheetId)) {
       return _generateSheetSVG(
         scene,
-        sheetId,
-        showConstruction: showConstruction,
+        effectiveSheetId,
+        showConstruction: request == null
+            ? showConstruction
+            : policy.roleAllowed('construction'),
         hiddenRoles: effectiveHiddenRoles,
+        policy: policy,
       );
     }
 
-    final selectedView = viewId == null ? null : scene.views[viewId];
+    final selectedView = effectiveViewId == null
+        ? null
+        : scene.views[effectiveViewId];
     final objects = selectedView?.objects ?? scene.objects;
     final presentationalScale = selectedView?.scaleFactor ?? scene.scaleFactor;
     final renderBBox = selectedView == null
@@ -463,7 +533,7 @@ class SvgExporter {
     final projectedHeight =
         projectedCorners.map((point) => point.y).reduce(math.max) -
         projectedMinY;
-    final minimum = minAutoSize ?? 0.0;
+    final minimum = minAutoSize ?? request?.export?.frame.minAutoSize ?? 0.0;
     final autoWidth = math.max(projectedWidth, minimum);
     final autoHeight = math.max(projectedHeight, minimum);
     final frameWidth = scene.widthExplicit
@@ -509,6 +579,7 @@ class SvgExporter {
             autoSize: scene.autoSize,
             padding: scene.padding,
             scale: scene.scale,
+            scaleExplicit: scene.scaleExplicit,
             scaleFactor: scene.scaleFactor,
             presentationScale: scene.presentationScale,
             selectedViewId: scene.selectedViewId,
@@ -517,6 +588,7 @@ class SvgExporter {
             widthExplicit: scene.widthExplicit,
             heightExplicit: scene.heightExplicit,
             alignment: scene.alignment,
+            alignmentExplicit: scene.alignmentExplicit,
             presentationBbox: scene.presentationBbox,
             objects: objects,
             parameters: scene.parameters,
@@ -538,9 +610,12 @@ class SvgExporter {
       '     viewBox="0 0 $frameWidth $frameHeight" overflow="visible">',
     );
     buf.writeln('  <!-- Generated by RelGeo CAD Workbench v0.5 -->');
-    buf.writeln('  <rect width="100%" height="100%" fill="#0F172A" />');
+    buf.writeln(
+      '  <rect width="100%" height="100%" fill="${request?.export?.background ?? '#0F172A'}" />',
+    );
 
     String style(Meta meta, {bool isFill = false}) {
+      meta = policy.resolveMeta(meta, scene);
       final sc =
           RenderStyle.parseColor(meta.stroke ?? '') ??
           RenderStyle.defaultFinalOutputRoleColor(meta.role);
@@ -568,9 +643,7 @@ class SvgExporter {
         _metadataAttributes(obj, meta);
 
     bool shouldRenderRole(String role) {
-      if (role == 'construction') return showConstruction;
-      if (effectiveHiddenRoles.contains(role)) return false;
-      return true;
+      return policy.roleAllowed(role, legacyHiddenRoles: effectiveHiddenRoles);
     }
 
     void writePrimitive(
@@ -579,6 +652,10 @@ class SvgExporter {
       Meta meta, {
       double presentationalScale = 1.0,
     }) {
+      if (!policy.isVisible(obj, legacyHiddenRoles: effectiveHiddenRoles)) {
+        return;
+      }
+      meta = policy.resolveMeta(meta, scene);
       final transform = RenderHierarchy.transformToSvg(obj.transforms);
       if (transform != null) {
         out.writeln('  <g transform="$transform">');
@@ -682,6 +759,7 @@ class SvgExporter {
             meta,
             renderScene,
             presentationalScale: presentationalScale,
+            policy: policy,
           );
           final pointShape = _pointShape(meta);
           if (pointShape == 'circle') {
@@ -757,11 +835,24 @@ class SvgExporter {
     return buf.toString();
   }
 
+  static double _parseExportScale(Object raw) {
+    if (raw is num) return raw.toDouble();
+    final value = raw.toString().trim();
+    final ratio = RegExp(
+      r'^([0-9]+(?:\.[0-9]+)?):([0-9]+(?:\.[0-9]+)?)$',
+    ).firstMatch(value);
+    if (ratio != null) {
+      return double.parse(ratio.group(1)!) / double.parse(ratio.group(2)!);
+    }
+    return double.parse(value);
+  }
+
   static String _generateSheetSVG(
     ResolvedScene scene,
     String sheetId, {
     bool showConstruction = false,
     required Set<String> hiddenRoles,
+    required ResolvedRenderPolicy policy,
   }) {
     final sheet = scene.sheets[sheetId]!;
     final width = sheet.width;
@@ -788,12 +879,11 @@ class SvgExporter {
     }
 
     bool shouldRenderRole(String role) {
-      if (role == 'construction') return showConstruction;
-      if (hiddenRoles.contains(role)) return false;
-      return true;
+      return policy.roleAllowed(role, legacyHiddenRoles: hiddenRoles);
     }
 
     String style(Meta meta, {bool isFill = false}) {
+      meta = policy.resolveMeta(meta, scene);
       final sc =
           RenderStyle.parseColor(meta.stroke ?? '') ??
           RenderStyle.defaultFinalOutputRoleColor(meta.role);
@@ -827,6 +917,8 @@ class SvgExporter {
       double presentationalScale = 1.0,
     }) {
       if (!meta.visible || !shouldRenderRole(meta.role)) return;
+      if (!policy.isVisible(obj, legacyHiddenRoles: hiddenRoles)) return;
+      meta = policy.resolveMeta(meta, scene);
       final transform = RenderHierarchy.transformToSvg(obj.transforms);
       if (transform != null) {
         out.writeln('      <g transform="$transform">');
@@ -934,6 +1026,7 @@ class SvgExporter {
             meta,
             scene,
             presentationalScale: presentationalScale,
+            policy: policy,
           );
           final pointShape = _pointShape(meta);
           if (pointShape == 'circle') {

@@ -29,6 +29,7 @@ class WorkbenchViewportPanel extends StatelessWidget {
     required this.showGraph,
     required this.onToggleGraph,
     required this.onSelectObject,
+    this.renderRequest,
   });
 
   final WorkbenchVisualProfile visualProfile;
@@ -47,6 +48,7 @@ class WorkbenchViewportPanel extends StatelessWidget {
   final bool showGraph;
   final VoidCallback onToggleGraph;
   final ValueChanged<String> onSelectObject;
+  final RenderRequest? renderRequest;
 
   @override
   Widget build(BuildContext context) {
@@ -106,6 +108,7 @@ class WorkbenchViewportPanel extends StatelessWidget {
                                   themeTokens: Theme.of(
                                     context,
                                   ).extension<RelGeoThemeExtension>(),
+                                  request: renderRequest,
                                 ),
                               ),
                             ),

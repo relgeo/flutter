@@ -4041,6 +4041,7 @@ ResolvedScene resolveGeometry(
               ? parentObj.meta.role
               : currentMeta.role,
           dash: parentObj.meta.dash ?? currentMeta.dash,
+          extra: {...parentObj.meta.extra, ...currentMeta.extra},
         );
       }
       curr = parentMap[curr];
@@ -4107,6 +4108,7 @@ ResolvedScene resolveGeometry(
         ? normalizeUnit(sceneBlock!['padding'], targetUnit) as double
         : normalizeUnit('20px', targetUnit) as double,
     scale: rawSceneScale,
+    scaleExplicit: sceneBlock?.containsKey('scale') ?? false,
     scaleFactor: sceneScaleFactor,
     presentationScale: presentationScale,
     selectedViewId: selectedViewId,
@@ -4115,6 +4117,7 @@ ResolvedScene resolveGeometry(
     widthExplicit: sceneBlock?.containsKey('width') ?? false,
     heightExplicit: sceneBlock?.containsKey('height') ?? false,
     alignment: sceneBlock?['alignment']?.toString() ?? 'center',
+    alignmentExplicit: sceneBlock?.containsKey('alignment') ?? false,
     presentationBbox: presentationBbox,
     objects: sortedObjects,
     parameters: Map<String, dynamic>.from(doc['parameters'] ?? {}),
