@@ -418,7 +418,9 @@ class RenderPolicyResolver {
       lineworkColor: preview?.lineworkColor ?? '#1f2937',
       lineworkFillOpacity: preview?.lineworkFillOpacity ?? 0.5,
       exportStyle: exportConfig?.style ?? const ExportStyle(),
-      normativeVisibility: request != null,
+      // The display-policy defaults apply even when callers use the legacy
+      // generateSVG(scene) entry point without a RenderRequest.
+      normativeVisibility: true,
     );
     if (policy.screenSpace.maxStrokeWidth < policy.screenSpace.minStrokeWidth) {
       throw const UnsupportedRenderOption(
