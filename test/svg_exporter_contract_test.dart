@@ -1280,6 +1280,44 @@ void main() {
     expect(svg.contains('cx="10.0" cy="12.0" r="3.0"'), isTrue);
   });
 
+  test('svg exporter renders every normative point shape distinctly', () {
+    const shapes = ['dot', 'cross', 'plus', 'circle', 'square', 'diamond'];
+    final objects = <String, ResolvedObject>{};
+    for (var i = 0; i < shapes.length; i++) {
+      final shape = shapes[i];
+      objects[shape] = ResolvedPoint(
+        id: shape,
+        meta: Meta.fromJson({
+          'visible': true,
+          'pointShape': shape,
+          'pointSize': 3,
+        }),
+        x: i * 10.0,
+        y: 10,
+      );
+    }
+    final scene = ResolvedScene(
+      unit: LengthUnit.mm,
+      objects: objects,
+      parameters: const {},
+      values: const {},
+      bbox: const BoundingBox(x: 0, y: 0, width: 60, height: 20),
+    );
+
+    final svg = SvgExporter.generateSVG(scene);
+
+    expect(svg, contains('<circle id="dot"'));
+    expect(svg, contains('<path id="cross"'));
+    expect(svg, contains('<path id="plus"'));
+    expect(svg, contains('<circle id="circle"'));
+    expect(svg, contains('<rect id="square"'));
+    expect(svg, contains('<path id="diamond"'));
+    expect(
+      svg,
+      contains('d="M 50.0 7.0 L 53.0 10.0 L 50.0 13.0 L 47.0 10.0 Z"'),
+    );
+  });
+
   test('sheet svg export compensates point marker size inside scaled views', () {
     final Map<String, ResolvedObject> viewObjects = {
       'mark': ResolvedPoint(

@@ -5,6 +5,7 @@
 library;
 
 export 'workbench_overlay_toolbar.dart';
+export 'workbench_display_settings_dialog.dart';
 export 'workbench_preview_feature.dart';
 export 'workbench_viewport_panel.dart';
 export 'workbench_viewport_toolbar.dart';

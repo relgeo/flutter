@@ -1024,16 +1024,29 @@ class CanvasPainter extends CustomPainter {
       ..strokeWidth = 1.0 / pointScale
       ..style = PaintingStyle.stroke;
 
-    canvas.drawLine(
-      Offset(x - markerSize, y),
-      Offset(x + markerSize, y),
-      crossPaint,
-    );
-    canvas.drawLine(
-      Offset(x, y - markerSize),
-      Offset(x, y + markerSize),
-      crossPaint,
-    );
+    if (pointShape == 'cross') {
+      canvas.drawLine(
+        Offset(x - markerSize, y - markerSize),
+        Offset(x + markerSize, y + markerSize),
+        crossPaint,
+      );
+      canvas.drawLine(
+        Offset(x + markerSize, y - markerSize),
+        Offset(x - markerSize, y + markerSize),
+        crossPaint,
+      );
+    } else {
+      canvas.drawLine(
+        Offset(x - markerSize, y),
+        Offset(x + markerSize, y),
+        crossPaint,
+      );
+      canvas.drawLine(
+        Offset(x, y - markerSize),
+        Offset(x, y + markerSize),
+        crossPaint,
+      );
+    }
     canvas.drawCircle(
       Offset(x, y),
       1.5 / pointScale,
