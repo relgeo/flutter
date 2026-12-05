@@ -32,6 +32,9 @@ RelGeo adalah bahasa konstruksi visual deklaratif berbasis YAML yang dirancang u
 - Drawing roles & filter
 - Views & sheets composition
 - Typed parameters dengan profile override
+- Policy gambar kerja dan gambar hasil: `Linework`, `ShadedView`, `RenderedView`,
+  role visibility, explicit `visible`, authored `pointShape`, dan konfigurasi
+  output terpisah
 
 ---
 
@@ -47,6 +50,12 @@ RelGeo adalah bahasa konstruksi visual deklaratif berbasis YAML yang dirancang u
 ## Filosofi
 
 RelGeo mendeskripsikan **intent** konstruksi visual, bukan hasil akhirnya. Koordinat, geometri final, dan output rendering adalah hasil evaluasi dari relasi yang ditulis pengguna - bukan yang diketik secara manual.
+
+Untuk presentasi, preference viewport berada pada `PreviewConfig` consumer dan
+tidak ditulis ke DSL. Output memakai `ExportConfig` terpisah dengan precedence
+nilai DSL eksplisit, konfigurasi untuk field yang belum ditulis, lalu default
+spec/renderer. Object `point` tetap isi dokumen; anchor, handle, selection, dan
+grid adalah overlay editor.
 
 ---
 

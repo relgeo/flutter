@@ -219,6 +219,17 @@ Status saat ini:
 
 Bab appendix lain seperti glossary, examples, migration notes, dan cross-reference index adalah target struktur, tetapi belum dipisah menjadi file tersendiri.
 
+### 6A. Display and export amendment
+
+Amendment Plan 17/Decision 12 memperjelas default visibility hasil, precedence
+`meta.visible` terhadap role filter dan konfigurasi consumer, hidden-line,
+`pointShape`, authored stroke unit, serta batas `PreviewConfig`/`ExportConfig`.
+Kontrak `scene.scale` dan `views.<id>.scale` tetap dimiliki bab scene/view dan
+tidak ditafsirkan ulang oleh amendment ini. Fixture kontraknya berada di
+[`fixtures/visualization/editor-display-policy.v0.5.json`](../../fixtures/visualization/editor-display-policy.v0.5.json);
+status compatibility pre-release dicatat di
+[`docs/compatibility-matrix.json`](../../docs/compatibility-matrix.json).
+
 ---
 
 ## 7. Aturan Pemeliharaan

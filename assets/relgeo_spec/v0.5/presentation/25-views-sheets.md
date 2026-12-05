@@ -39,6 +39,12 @@ views:
 - Saat view tersebut dipilih, bounding box presentasinya memakai `scaleFactor` view
   satu kali
 - Role `"construction"`, `"guide"`, `"centerline"`, `"hidden"` selalu diabaikan saat menghitung bounding box (terlepas dari `filter.roles`)
+- `filter.roles` adalah filter default untuk object yang tidak memiliki
+  `meta.visible` eksplisit. Untuk object di dalam target view, `meta.visible: true`
+  selalu tampil dan `meta.visible: false` selalu tersembunyi, sehingga keduanya
+  mengungguli `filter.roles` serta visibility override `RenderedView`/`ExportConfig`.
+- Object di luar target view tidak ditambahkan oleh `visible: true`. Konfigurasi
+  consumer hanya global atau per kategori; tidak ada override visibility per object.
 
 ### 25.1.1 View selection versus whole-scene selection
 
@@ -55,6 +61,11 @@ Pada baris view, `scene.scale` **tidak** dikalikan lagi. Pada dua baris seluruh
 scene, view tidak dipilih secara implisit dan `scene.scale` diterapkan tepat satu
 kali. Seleksi ini berlaku untuk direct render/export whole-scene mode tanpa
 mensyaratkan `views` atau `sheets` dideklarasikan.
+
+Perubahan `views.<id>.scale` mengubah proyeksi/frame view, bukan `strokeWidth`
+authored pada output. Angka `meta.strokeWidth` tanpa unit mengikuti `scene.unit`;
+unit eksplisit dikonversi ke unit output dan tetap invariant terhadap perubahan
+`scene.scale` maupun `views.<id>.scale`.
 
 `viewId` yang tidak cocok bukan error reference pada kontrak ini; ia adalah
 fallback ke mode seluruh scene. Error `UNKNOWN_REFERENCE` tetap berlaku untuk

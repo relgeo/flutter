@@ -4,6 +4,10 @@ Status dokumen: `Normative`
 
 Metadata menyediakan informasi tambahan yang **tidak memengaruhi geometri** dan tidak ikut dalam dependency graph resolver. Metadata digunakan oleh renderer, eksporter, atau tools eksternal.
 
+Metadata authored adalah bagian dari dokumen dan berbeda dari `PreviewConfig`
+atau `ExportConfig` milik consumer. Preference perangkat/editor tidak boleh
+ditulis ke blok `meta`.
+
 Metadata bersifat non-authoritative terhadap bentuk geometri: jika metadata dihapus, geometri yang dihasilkan harus tetap identik.
 
 ---
@@ -36,10 +40,10 @@ objects:
 |---------------|---------|------------|
 | `role`        | string  | Drawing role (lihat [24. Drawing Roles](24-drawing-roles.md)) |
 | `intent`      | string  | Makna teknis/konstruktif ringan yang tidak mengubah geometri |
-| `visible`     | boolean | Jika `false`, object tidak dirender |
+| `visible`     | boolean | Visibility authored; nilai eksplisit mengungguli filter role dan konfigurasi consumer |
 | `stroke`      | string  | Warna garis (CSS color) |
 | `fill`        | string  | Warna isi (CSS color atau `none`) |
-| `strokeWidth` | number  | Tebal garis |
+| `strokeWidth` | contextual `length` (angka tanpa unit mengikuti `scene.unit`) | Tebal stroke authored pada output |
 | `opacity`     | number  | Transparansi 0.0–1.0 |
 | `label`       | string  | Label tampilan untuk debug |
 
@@ -52,8 +56,13 @@ Semantics normatif:
 1. tujuan default ini adalah menjaga object garis tetap terbaca walau scene bersatuan besar sedang di-fit, di-zoom-out, atau diproyeksikan ke viewport yang lebih kecil
 2. renderer boleh memakai teknik implementation-specific untuk mencapai tujuan tersebut, misalnya hairline, minimum visible stroke, atau mekanisme lain yang ekuivalen
 3. pada renderer SVG, teknik seperti non-scaling stroke adalah cara implementasi yang sah, tetapi bukan satu-satunya bentuk yang diwajibkan bahasa
-4. jika `strokeWidth` eksplisit diberikan oleh author, nilai eksplisit itu menang atas kebijakan default visible stroke renderer
+4. jika `strokeWidth` eksplisit diberikan oleh author, nilai eksplisit itu menang atas kebijakan default visible stroke renderer dan `ExportConfig` untuk field yang sama
 5. aturan ini berlaku untuk menjaga keterbacaan output presentasional, bukan untuk mengubah geometri
+
+Pada output fisik, `strokeWidth` unitless mengikuti `scene.unit`; unit eksplisit
+dipertahankan sampai konversi output. Stroke authored `1mm` tetap `1mm` saat
+`scene.scale` atau `views.<id>.scale` berubah. Skala mengubah geometri/frame
+presentation sesuai kontrak scene/view, bukan lebar stroke authored.
 
 ### Construction Intent
 
@@ -310,6 +319,24 @@ identity, role, placement, topology, atau ukuran geometry.
 - Renderer boleh menafsirkan metadata secara berbeda selama tidak mengubah kontrak geometri
 - Renderer harus menjaga keterbacaan default stroke untuk object yang terlihat walau `strokeWidth` tidak ditulis, selama tidak bertentangan dengan nilai eksplisit author
 - Metadata harus bersifat opsional dan dapat diabaikan tanpa membuat geometri menjadi invalid
+
+### 26.6 Consumer Configuration Boundary
+
+`PreviewConfig` adalah request gambar kerja yang tidak dipersist ke DSL. Ia dapat
+memilih `Linework` atau `ShadedView`, mengatur ukuran screen-space stroke dan
+elemen bantu, visibility kategori/overlay, serta tema. Ukuran `point` yang
+diatur consumer hanya mengubah ukuran simbol pada gambar kerja; `pointShape`
+tetap berasal dari object authored. `Relative` boleh membaca nilai
+authored/dependency satu arah, tanpa menulis balik ke metadata atau downstream.
+
+`ExportConfig` adalah request output terpisah. Untuk setiap field, nilai authored
+eksplisit pada DSL menang; field yang tidak ditulis diisi `ExportConfig`, lalu
+default role/spec/renderer. Config visibility consumer hanya global atau per
+kategori, bukan per object. `meta.visible` eksplisit mengungguli semua filter
+tersebut untuk object di dalam target render. Grid, selection, anchor, handle,
+dan overlay editor dikecualikan dari output normal. Backend yang tidak mampu
+menerapkan opsi yang diterima harus mengembalikan diagnostic eksplisit dan
+tidak boleh menghasilkan output parsial.
 
 ---
 

@@ -79,11 +79,22 @@ objects:
   p3:
     type: point
     at: [0, 0]
-    pointShape: cross # Pilihan: "dot", "cross", "plus", "circle", "square", "diamond"
+    pointShape: cross # Pilihan normatif: "dot", "cross", "plus", "circle", "square", "diamond"
     color: red        # Mendukung string warna hex atau keyword
 ```
 
-Jika `pointShape` tidak ditentukan, tampilan titik bergantung pada renderer. Nilai `color` bersifat opsional dan mengikuti format warna CSS.
+`pointShape` adalah bentuk simbol authored pada object `point`, bukan bentuk
+anchor, handle, selection marker, atau overlay editor. Seluruh nilai `dot`,
+`cross`, `plus`, `circle`, `square`, dan `diamond` adalah vocabulary normatif;
+renderer yang mengaku mendukung object `point` harus merender bentuk yang
+diminta secara berbeda dan deterministik.
+
+Jika `pointShape` tidak ditentukan, renderer memakai default point yang
+didokumentasikan oleh capability-nya. `PreviewConfig` dapat mengatur ukuran
+simbol point pada screen space, tetapi tidak boleh mengganti `pointShape`,
+geometri, atau nilai authored. `ExportConfig` mengikuti precedence visibility
+dan style output pada [24. Drawing Roles](../presentation/24-drawing-roles.md).
+Nilai `color` bersifat opsional dan mengikuti format warna CSS.
 
 ---
 

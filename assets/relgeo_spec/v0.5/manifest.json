@@ -3,21 +3,21 @@
   "specVersion": "0.5",
   "sourceDirectory": "spec/id",
   "assetDirectory": "assets/relgeo_spec/v0.5",
-  "revision": "ff14e939c3a88eca779d20084b7698eb127ab4b0",
-  "sourceUrl": "https://github.com/relgeo/spec/tree/ff14e939c3a88eca779d20084b7698eb127ab4b0/id",
+  "revision": "85e0b0390686d50b311f23d1db3727a43b3da952",
+  "sourceUrl": "https://github.com/relgeo/spec/tree/85e0b0390686d50b311f23d1db3727a43b3da952/id",
   "digestAlgorithm": "sha256",
-  "digest": "sha256:7192623383cff4587499ada605ec2327db8273e8b981aea50c994542726bf44f",
+  "digest": "sha256:648fad37c532579abf71b1f46e5f5d1e67fb1e19a38db58f1f653b446524f199",
   "fileCount": 35,
   "files": [
     {
       "path": "README.md",
-      "bytes": 6953,
-      "sha256": "02c20621a7dfe78a0882d533a3f1a2297a147f13abfae714817eeb757048f993"
+      "bytes": 7618,
+      "sha256": "7eecff1b078dbe2b3d3ac767ad74d40f68c454a02a761dcb86ce7865ebcf5ea1"
     },
     {
       "path": "appendix/27-summary.md",
-      "bytes": 1923,
-      "sha256": "146fc8a195cf77dcf17af004860ce1a297dea2cc06fc7a6e8c1419fe8013c84e"
+      "bytes": 2446,
+      "sha256": "6c804d1d346af6e4dbdf48825f8b9297aa4efb01ce2868e6385de51d7241d506"
     },
     {
       "path": "appendix/README.md",
@@ -76,8 +76,8 @@
     },
     {
       "path": "geometry/14-geometry-objects.md",
-      "bytes": 19427,
-      "sha256": "b72c6be52ad41c3d716830f70e09c26db6ae2e339ef2f3525c4cae0eb6cfeb3c"
+      "bytes": 20089,
+      "sha256": "147415b047d3ca445136f15181b8e5e0ac7ec64a674bcb99d1c5087e3ab98765"
     },
     {
       "path": "geometry/15-composition-objects.md",
@@ -131,23 +131,23 @@
     },
     {
       "path": "presentation/24-drawing-roles.md",
-      "bytes": 6362,
-      "sha256": "ec653328280591432da4d0a79e7171f258411da7253f3a0e3e58dc293be5b0a6"
+      "bytes": 10084,
+      "sha256": "66a518b71f9e645bce2e62bbbd2a4be86662a0bb93885f58f02adfc62ac05676"
     },
     {
       "path": "presentation/25-views-sheets.md",
-      "bytes": 8773,
-      "sha256": "f20c6ac12adcf976075ddf49dbd793ae05b86fd7ede5139a8e59637e928e82d5"
+      "bytes": 9544,
+      "sha256": "6d7c85ce3493ea233f0388329cb9837099c81f83af7a17d5eb960cbbb09727e6"
     },
     {
       "path": "presentation/26-metadata.md",
-      "bytes": 10243,
-      "sha256": "8358a57af22725d9db5d62ce1e13d13d987b380d568757589953d632f0c84a0d"
+      "bytes": 11985,
+      "sha256": "865064cb95f84379795995ec6ef91846da4afb0830d8f8bd0b93a0914823c8ac"
     },
     {
       "path": "presentation/README.md",
-      "bytes": 1243,
-      "sha256": "a06877a8720a12b81ccaacb94f56cc4cb9cd3441bc89513521c1371cf232e7a1"
+      "bytes": 1828,
+      "sha256": "2dea6efa5a4031b60578b9390365fd12159a45010956fcec3834ce95295df6f6"
     },
     {
       "path": "syntax/07-type-system.md",

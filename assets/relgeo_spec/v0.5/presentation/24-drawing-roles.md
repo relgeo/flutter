@@ -4,6 +4,10 @@ Status dokumen: `Normative`
 
 Role mengelompokkan object berdasarkan fungsi visual/teknis. Renderer dan tools dapat menerapkan style atau visibility yang berbeda berdasarkan role.
 
+Role adalah kategori isi dokumen, bukan preference viewport. `PreviewConfig` dan
+`ExportConfig` adalah request milik consumer yang diterapkan di luar DSL; keduanya
+tidak disimpan kembali ke dokumen sebagai metadata editor.
+
 Dalam pembacaan konseptual RelGeo, `drawing roles` berada di lapisan presentasi.
 
 Sebagian semantics-nya dapat berfungsi sebagai capability yang reusable, tetapi himpunan role aktif `v0.5` juga memuat muatan yang berat ke domain `technical drawing`.
@@ -48,6 +52,17 @@ objects:
 - Role `"construction"` dan `"guide"` juga diabaikan dari bounding box view (lihat [25. Views and Sheets](25-views-sheets.md))
 - Renderer dapat menerapkan style berbeda per role (garis putus-putus untuk `hidden`, warna khusus untuk `centerline`, dll)
 - Filter role pada `views` memungkinkan view menampilkan subset role tertentu saja
+- Untuk object yang berada di dalam target scene/view/sheet terpilih, `meta.visible`
+  yang ditulis eksplisit bersifat otoritatif: `true` tetap menyertakan object dan
+  `false` mengecualikannya. Nilai ini mengungguli filter role view serta override
+  visibility `RenderedView`/`ExportConfig`.
+- Jika `meta.visible` tidak ditulis, renderer menerapkan filter role view dan
+  override global/per kategori dari request consumer, lalu default role pada
+  bagian 24.4. Consumer tidak menyediakan visibility per object.
+- Target render tetap membatasi himpunan object: `visible: true` tidak menarik
+  object dari scene/view/sheet yang tidak dipilih.
+- Role `hidden` berarti hidden-line yang tetap digambar, biasanya dengan pola
+  dashed. Role itu tidak sama dengan `meta.visible: false`.
 
 ---
 
@@ -59,7 +74,7 @@ Spec bahasa menetapkan default visibility role untuk output final lintas-rendere
 |------|--------------------------|
 | `final` | tampil |
 | `construction` | tersembunyi |
-| `guide` | tampil |
+| `guide` | tersembunyi |
 | `dimension` | tampil |
 | `annotation` | tampil |
 | `centerline` | tampil |
@@ -67,6 +82,8 @@ Spec bahasa menetapkan default visibility role untuk output final lintas-rendere
 | `section` | tampil |
 | `cut` | tampil |
 | `fold` | tampil |
+| object `point` tanpa role eksplisit | tersembunyi |
+| object tanpa role eksplisit selain `point` | tampil |
 
 Semantics:
 
@@ -74,6 +91,15 @@ Semantics:
 - Renderer boleh menyediakan option override untuk inspection, debug, atau mode kerja lain
 - Override renderer tidak mengubah makna role di level bahasa; ia hanya mengubah presentasi pada render tertentu
 - Jika tidak ada override eksplisit, renderer harus mengikuti default pada tabel di atas
+- Object `point` tetap merupakan isi dokumen dan mengikuti `pointShape` dari
+  [14. Geometry Objects](../geometry/14-geometry-objects.md). Ia bukan anchor,
+  handle, atau marker overlay editor. Ukuran simbol pada gambar kerja dapat
+  berasal dari `PreviewConfig`, tetapi bentuk authored tidak boleh diganti oleh
+  konfigurasi ukuran tersebut.
+- Default pada tabel ini adalah target `RenderedView` setelah amendment ini
+  dirilis. Parser/consumer yang masih berada pada kontrak v0.5 sebelum rilis
+  amendment harus mengikuti compatibility record dan tidak boleh mengklaim
+  migrasi telah selesai hanya karena source spec sudah diperbarui.
 
 ## 24.5 Default Final Output Palette
 
@@ -126,12 +152,42 @@ Semantics:
 
 Spec aktif `v0.5` membakukan baseline stroke width final-output berikut:
 
-- Jika object memiliki stroke terlihat tetapi tidak memberi `meta.strokeWidth` eksplisit, fallback width final-output adalah `0.5`
-- Jika `meta.strokeWidth` eksplisit diberikan, nilai itu menang
+- Jika object memiliki stroke terlihat tetapi tidak memberi `meta.strokeWidth` eksplisit, fallback width final-output adalah `0.5` dalam `scene.unit` setelah resolver memilih default spec/renderer
+- `meta.strokeWidth` adalah contextual `length`: angka tanpa unit memakai `scene.unit`, sedangkan unit eksplisit dipertahankan dan dikonversi renderer ke unit output
+- Jika `meta.strokeWidth` eksplisit diberikan, nilai itu menang atas fallback dan atas `ExportConfig` untuk field yang sama
 - Aturan ini berlaku juga untuk object presentasional seperti `dimension` dan `annotation` pada jalur final-output
 - Renderer preview/editor boleh memakai strategi lain untuk keterbacaan workspace, selama final-output tetap mengikuti baseline ini
 
-## 24.8 Role and Semantic-Output Fixtures
+Pada gambar hasil, stroke authored berada di output space, bukan screen space.
+Stroke `1mm` tetap `1mm` ketika `scene.scale: "1:4"` atau ketika
+`views.<id>.scale` berubah; skala scene/view mengubah proyeksi geometri dan
+frame sesuai [03. Scene](../core/03-scene.md) serta [25. Views and Sheets](25-views-sheets.md),
+bukan lebar stroke authored. Nilai dimension tetap menyatakan ukuran model.
+
+## 24.8 Preview configuration boundary
+
+`PreviewConfig` boleh mengatur mode `Linework`/`ShadedView`, ukuran screen-space
+stroke, ukuran simbol `point` (bukan `pointShape`), arrowhead, marker, teks
+non-object, garis bantu, tema, dan visibility overlay/editor. `Static` memakai
+ukuran screen-space yang diberikan; `Relative` boleh membaca nilai
+authored/dependency satu arah untuk menghitung ukuran tampilan. Hasil
+perhitungan tidak boleh menulis balik ke DSL, geometri, dependency, atau output
+downstream.
+
+`ShadedView` mempertahankan warna serta pola garis hasil resolusi DSL/standar/spec
+dan memakai ukuran screen-space serta visibility kerja yang sama dengan
+`Linework`. `Linework` hanya mengganti warna dengan warna kontras dan fill
+senada (default opacity 50%); pola role tetap dipertahankan. Overlay editor
+memakai palette tersendiri.
+
+`ExportConfig` terpisah dari `PreviewConfig`. Untuk output, precedence per field
+adalah nilai DSL eksplisit, lalu `ExportConfig` untuk field yang tidak ditulis,
+lalu default standar/spec/renderer. Grid, selection, anchor, handle, bounding
+inspector, dan overlay editor tidak masuk output normal kecuali diagnostic export
+diminta secara eksplisit. Opsi output yang tidak didukung harus gagal dengan
+diagnostic, bukan diabaikan diam-diam.
+
+## 24.9 Role and Semantic-Output Fixtures
 
 Fixture role harus memisahkan semantic contract dari render presentation:
 

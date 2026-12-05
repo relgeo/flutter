@@ -20,6 +20,17 @@ Urutan baca yang disarankan:
 4. views dan sheets
 5. metadata presentasional
 
+Untuk amendment mode tampilan dan hasil ekspor, baca juga:
+
+- [24. Drawing Roles](./24-drawing-roles.md) untuk default `RenderedView`,
+  precedence `visible`, hidden-line, dan batas `PreviewConfig`/`ExportConfig`;
+- [14. Geometry Objects](../geometry/14-geometry-objects.md) untuk vocabulary
+  authored `pointShape` yang berbeda dari overlay editor;
+- [25. Views and Sheets](./25-views-sheets.md) untuk filter role dan invariansi
+  authored stroke terhadap `scene.scale`/`view.scale`;
+- [26. Metadata](./26-metadata.md) untuk unit `strokeWidth` dan consumer
+  configuration boundary.
+
 Catatan:
 
 1. `25-views-sheets.md` sengaja menggabungkan kontrak views dan sheets
