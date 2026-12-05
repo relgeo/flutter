@@ -263,7 +263,17 @@ void main() {
       bbox: const BoundingBox(x: 0, y: 0, width: 20, height: 20),
     );
 
-    final svg = SvgExporter.generateSVG(scene, hiddenRoles: const {});
+    final svg = SvgExporter.generateSVG(
+      scene,
+      hiddenRoles: const {},
+      request: const RenderRequest(
+        export: ExportConfig(
+          visibility: RenderVisibility(
+            roles: {'guide': true, 'centerline': true, 'hidden': true},
+          ),
+        ),
+      ),
+    );
     expect(svg.contains('id="guideLine"'), isTrue);
     expect(svg.contains('stroke="#3b82f6"'), isTrue);
     expect(svg.contains('id="centerAxis"'), isTrue);
@@ -306,7 +316,17 @@ void main() {
       bbox: const BoundingBox(x: 0, y: 0, width: 20, height: 20),
     );
 
-    final svg = SvgExporter.generateSVG(scene, hiddenRoles: const {});
+    final svg = SvgExporter.generateSVG(
+      scene,
+      hiddenRoles: const {},
+      request: const RenderRequest(
+        export: ExportConfig(
+          visibility: RenderVisibility(
+            roles: {'guide': true, 'centerline': true, 'hidden': true},
+          ),
+        ),
+      ),
+    );
     expect(svg.contains('id="guideLine"'), isTrue);
     expect(svg.contains('stroke-dasharray="2.0,2.0"'), isTrue);
     expect(svg.contains('id="hiddenEdge"'), isTrue);
@@ -1248,7 +1268,14 @@ void main() {
       bbox: const BoundingBox(x: 10, y: 12, width: 1, height: 1),
     );
 
-    final svg = SvgExporter.generateSVG(scene);
+    final svg = SvgExporter.generateSVG(
+      scene,
+      request: const RenderRequest(
+        export: ExportConfig(
+          visibility: RenderVisibility(roles: {'final': true}),
+        ),
+      ),
+    );
     expect(svg.contains('id="mark"'), isTrue);
     expect(svg.contains('cx="10.0" cy="12.0" r="3.0"'), isTrue);
   });
@@ -1302,7 +1329,15 @@ void main() {
       },
     );
 
-    final svg = SvgExporter.generateSVG(scene, sheetId: 'drawing1');
+    final svg = SvgExporter.generateSVG(
+      scene,
+      sheetId: 'drawing1',
+      request: const RenderRequest(
+        export: ExportConfig(
+          visibility: RenderVisibility(roles: {'final': true}),
+        ),
+      ),
+    );
     expect(
       svg.contains(
         '<g transform="translate(20.0, 30.0) scale(2.0) translate(-20.0, -20.0)">',
@@ -1450,6 +1485,11 @@ void main() {
       scene,
       sheetId: 'drawing1',
       hiddenRoles: const {'construction'},
+      request: const RenderRequest(
+        export: ExportConfig(
+          visibility: RenderVisibility(roles: {'guide': true}),
+        ),
+      ),
     );
     expect(visibleGuideSvg.contains('stroke="#94a3b8"'), isTrue);
   });
