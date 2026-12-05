@@ -7,6 +7,7 @@ import 'package:relgeo_flutter/main.dart';
 import 'package:relgeo_flutter/src/ui/cad_workbench.dart';
 import 'package:relgeo_flutter/src/ui/workbench_file_service.dart';
 import 'package:relgeo_flutter/src/ui/canvas_painter.dart';
+import 'package:relgeo_flutter/src/ui/render_policy.dart';
 import 'package:relgeo_flutter/src/ui/relgeo_theme_extension.dart';
 import 'package:relgeo_flutter/src/ui/workbench_visual_profile.dart';
 import 'package:relgeo_flutter/src/geometry/types.dart';
@@ -1060,6 +1061,42 @@ void main() {
       expect(find.byKey(const Key('export-svg-button')), findsNothing);
     },
   );
+
+  testWidgets('preview mode and display settings reach the canvas request', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(1920, 1080);
+    tester.view.devicePixelRatio = 1.0;
+
+    await tester.pumpWidget(const RelGeoCADApp(initialDsl: _sheetDsl));
+    await tester.pumpAndSettle();
+
+    expect(
+      _scenePainter(tester).request?.preview?.mode,
+      RenderMode.renderedView,
+    );
+    final modeSelector = find.byKey(const Key('preview-mode-selector'));
+    await tester.ensureVisible(modeSelector);
+    await tester.tap(modeSelector);
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const Key('preview-mode-option-linework')).last,
+    );
+    await tester.pumpAndSettle();
+    expect(_scenePainter(tester).request?.preview?.mode, RenderMode.linework);
+
+    final displaySettings = find.byKey(const Key('preview-display-settings'));
+    await tester.ensureVisible(displaySettings);
+    await tester.tap(displaySettings);
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('display-pointDiameter')),
+      '12',
+    );
+    await tester.pumpAndSettle();
+    expect(_scenePainter(tester).request?.preview?.screenSpace.pointSize, 6);
+    expect(_scenePainter(tester).request?.preview?.mode, RenderMode.linework);
+  });
 
   testWidgets('role filter updates hidden roles used by canvas painter', (
     WidgetTester tester,

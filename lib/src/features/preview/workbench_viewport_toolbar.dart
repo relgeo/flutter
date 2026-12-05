@@ -5,6 +5,7 @@ import '../../ui/workbench_commands.dart';
 import '../../ui/workbench_icon_button.dart';
 import '../../ui/workbench_preferences.dart';
 import '../../ui/workbench_visual_profile.dart';
+import '../../ui/render_policy.dart';
 import 'workbench_preview_target.dart';
 
 class WorkbenchViewportToolbar extends StatelessWidget {
@@ -26,6 +27,9 @@ class WorkbenchViewportToolbar extends StatelessWidget {
     required this.previewTargets,
     required this.selectedPreviewTarget,
     required this.onPreviewTargetChanged,
+    required this.previewMode,
+    required this.onPreviewModeChanged,
+    required this.onDisplaySettings,
     required this.onZoomIn,
     required this.onZoomOut,
     required this.onFitViewport,
@@ -48,6 +52,9 @@ class WorkbenchViewportToolbar extends StatelessWidget {
   final List<WorkbenchPreviewTarget> previewTargets;
   final WorkbenchPreviewTarget selectedPreviewTarget;
   final ValueChanged<WorkbenchPreviewTarget> onPreviewTargetChanged;
+  final RenderMode previewMode;
+  final ValueChanged<RenderMode> onPreviewModeChanged;
+  final VoidCallback onDisplaySettings;
   final VoidCallback onZoomIn;
   final VoidCallback onZoomOut;
   final VoidCallback onFitViewport;
@@ -240,6 +247,38 @@ class WorkbenchViewportToolbar extends StatelessWidget {
                     ),
                   ),
             ],
+          ),
+        if (showPreviewTools)
+          WorkbenchDropdownField<RenderMode>(
+            buttonKey: const Key('preview-mode-selector'),
+            value: previewMode,
+            semanticsLabel: 'Visual mode',
+            semanticsValue: previewMode.label,
+            semanticsHint: 'Choose how the workbench draws the current target',
+            backgroundColor: colorScheme.surfaceContainerHighest,
+            borderColor: colorScheme.outlineVariant,
+            mutedColor: colorScheme.onSurfaceVariant,
+            accentColor: colorScheme.primary,
+            onChanged: (mode) {
+              if (mode != null) onPreviewModeChanged(mode);
+            },
+            items: RenderMode.values
+                .map(
+                  (mode) => DropdownMenuItem<RenderMode>(
+                    value: mode,
+                    key: Key('preview-mode-option-${mode.name}'),
+                    child: Text(mode.label),
+                  ),
+                )
+                .toList(),
+          ),
+        if (showPreviewTools)
+          WorkbenchIconButton(
+            Icons.settings,
+            'Display settings',
+            onDisplaySettings,
+            color: colorScheme.primary,
+            buttonKey: const Key('preview-display-settings'),
           ),
         WorkbenchIconButton(
           Icons.restart_alt,

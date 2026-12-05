@@ -29,6 +29,7 @@ class WorkbenchViewportPanel extends StatelessWidget {
     required this.showGraph,
     required this.onToggleGraph,
     required this.onSelectObject,
+    this.showGrid = true,
     this.renderRequest,
   });
 
@@ -48,6 +49,7 @@ class WorkbenchViewportPanel extends StatelessWidget {
   final bool showGraph;
   final VoidCallback onToggleGraph;
   final ValueChanged<String> onSelectObject;
+  final bool showGrid;
   final RenderRequest? renderRequest;
 
   @override
@@ -61,17 +63,18 @@ class WorkbenchViewportPanel extends StatelessWidget {
           );
           return Stack(
             children: [
-              Positioned.fill(
-                child: CustomPaint(
-                  painter: GridPainter(
-                    transform: viewportController.value.clone(),
-                    bbox: displayBounds,
-                    minorColor: visualProfile.gridMinorColor,
-                    majorColor: visualProfile.gridMajorColor,
-                    baseWorldStep: visualProfile.behavior.baseGridWorldStep,
+              if (showGrid)
+                Positioned.fill(
+                  child: CustomPaint(
+                    painter: GridPainter(
+                      transform: viewportController.value.clone(),
+                      bbox: displayBounds,
+                      minorColor: visualProfile.gridMinorColor,
+                      majorColor: visualProfile.gridMajorColor,
+                      baseWorldStep: visualProfile.behavior.baseGridWorldStep,
+                    ),
                   ),
                 ),
-              ),
               Positioned.fill(
                 child: InteractiveViewer(
                   transformationController: viewportController,

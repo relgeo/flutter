@@ -8,6 +8,7 @@ import 'package:relgeo_mcp/relgeo_mcp.dart';
 import 'package:relgeo_flutter/relgeo_flutter.dart';
 import 'workbench_preferences.dart';
 import 'workbench_preferences_controller.dart';
+import 'workbench_display_preferences.dart';
 import 'workbench_svg_export_controller.dart';
 import 'relgeo_theme_extension.dart';
 import 'workbench_visual_profile.dart';
@@ -126,6 +127,8 @@ class _CADWorkbenchPageState extends State<CADWorkbenchPage> {
       WorkbenchOverlayController();
   final WorkbenchPreferencesController _preferencesController =
       WorkbenchPreferencesController();
+  WorkbenchDisplayPreferences _displayPreferences =
+      const WorkbenchDisplayPreferences();
   final WorkbenchSvgExportController _svgExportController =
       WorkbenchSvgExportController();
   final WorkbenchLayoutController _layoutController =
@@ -452,7 +455,12 @@ class _CADWorkbenchPageState extends State<CADWorkbenchPage> {
   Future<void> _resetWorkbenchPreferences() async {
     const defaults = WorkbenchPreferencesData.defaults;
     await widget.onResetWorkbenchPreferences?.call();
+    await WorkbenchDisplayPreferencesStore.clear();
     if (!mounted) return;
+
+    setState(() {
+      _displayPreferences = const WorkbenchDisplayPreferences();
+    });
 
     _layoutController.reset();
 
@@ -518,6 +526,65 @@ class _CADWorkbenchPageState extends State<CADWorkbenchPage> {
   void _setHiddenRolesManual(Set<String> hiddenRoles) {
     _overlayController.setHiddenRolesManual(hiddenRoles);
     _persistWorkbenchPreferences();
+  }
+
+  void _setPreviewMode(RenderMode mode) {
+    final next = _displayPreferences.copyWith(mode: mode);
+    setState(() => _displayPreferences = next);
+    WorkbenchDisplayPreferencesStore.save(next);
+  }
+
+  void _setActiveDisplaySettings(WorkbenchModeDisplaySettings settings) {
+    final next = _displayPreferences.updateMode(
+      _displayPreferences.mode,
+      settings,
+    );
+    setState(() => _displayPreferences = next);
+    WorkbenchDisplayPreferencesStore.save(next);
+  }
+
+  void _showDisplaySettings() {
+    showDialog<void>(
+      context: context,
+      builder: (context) => WorkbenchDisplaySettingsDialog(
+        mode: _displayPreferences.mode,
+        settings: _displayPreferences.active,
+        onChanged: _setActiveDisplaySettings,
+      ),
+    );
+  }
+
+  RenderRequest _workbenchPreviewRequest() {
+    final settings = _displayPreferences.active;
+    final roles = <String, bool>{
+      for (final role in _overlayController.hiddenRoles) role: false,
+      ...settings.roles,
+    };
+    final sheetId = _selectedSheetId;
+    final target = sheetId == null
+        ? const RenderTarget.scene()
+        : RenderTarget.sheet(sheetId);
+    final overlay = _overlayController.overlay;
+    return RenderRequest(
+      mode: _displayPreferences.mode,
+      preview: PreviewConfig(
+        mode: _displayPreferences.mode,
+        target: target,
+        screenSpace: settings.screenSpace,
+        lineworkColor: settings.lineworkColor,
+        lineworkFillOpacity: settings.lineworkFillOpacity,
+        visibility: RenderVisibility(
+          roles: roles,
+          overlaysEnabled:
+              overlay.showAnchors ||
+              overlay.showLabels ||
+              overlay.showBoundingBoxes,
+          anchors: overlay.showAnchors,
+          labels: overlay.showLabels,
+          bounds: overlay.showBoundingBoxes,
+        ),
+      ),
+    );
   }
 
   BoundingBox? get _displayBounds {
@@ -640,7 +707,10 @@ objects:
 
   Future<void> _loadWorkbenchPreferences(String initialDsl) async {
     final saved = await _preferencesController.load();
-    if (!mounted || saved == null) {
+    final displayPreferences = await WorkbenchDisplayPreferencesStore.load();
+    if (!mounted) return;
+    setState(() => _displayPreferences = displayPreferences);
+    if (saved == null) {
       _compileDSL(initialDsl);
       return;
     }
@@ -1836,6 +1906,8 @@ objects:
             selectedObjectId: _selectionController.selectedObjectId,
             onCanvasTap: _selectObjectAt,
             showGraph: _showSceneGraph,
+            showGrid: _displayPreferences.active.showGrid,
+            renderRequest: _workbenchPreviewRequest(),
             onToggleGraph: () =>
                 setState(() => _showSceneGraph = !_showSceneGraph),
             onSelectObject: _selectionController.select,
@@ -1877,6 +1949,9 @@ objects:
         ...?_scene?.sheets.keys.map(WorkbenchPreviewTarget.sheet),
       ],
       selectedPreviewTarget: _documentController.previewTarget,
+      previewMode: _displayPreferences.mode,
+      onPreviewModeChanged: _setPreviewMode,
+      onDisplaySettings: _showDisplaySettings,
       onPreviewTargetChanged: (value) {
         setState(() {
           _documentController.setPreviewTarget(value);

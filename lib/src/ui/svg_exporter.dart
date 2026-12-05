@@ -143,6 +143,32 @@ class SvgExporter {
     return raw;
   }
 
+  static String _pointMarkup({
+    required String shape,
+    required String attributes,
+    required String style,
+    required double x,
+    required double y,
+    required double size,
+    String? dotStyle,
+  }) {
+    switch (shape) {
+      case 'dot':
+        return '<circle $attributes cx="$x" cy="$y" r="$size" ${dotStyle ?? style} />';
+      case 'circle':
+        return '<circle $attributes cx="$x" cy="$y" r="$size" $style />';
+      case 'square':
+        return '<rect $attributes x="${x - size}" y="${y - size}" width="${size * 2}" height="${size * 2}" $style />';
+      case 'diamond':
+        return '<path $attributes d="M $x ${y - size} L ${x + size} $y L $x ${y + size} L ${x - size} $y Z" $style />';
+      case 'cross':
+        return '<path $attributes d="M ${x - size} ${y - size} L ${x + size} ${y + size} M ${x + size} ${y - size} L ${x - size} ${y + size}" $style />';
+      case 'plus':
+      default:
+        return '<path $attributes d="M ${x - size} $y L ${x + size} $y M $x ${y - size} L $x ${y + size}" $style />';
+    }
+  }
+
   static String _ellipseTransformDegrees(double rotation) {
     return (rotation * 180 / math.pi).toString();
   }
@@ -762,15 +788,27 @@ class SvgExporter {
             policy: policy,
           );
           final pointShape = _pointShape(meta);
-          if (pointShape == 'circle') {
-            out.writeln(
-              '  <circle ${attrs(obj, meta)} cx="$x" cy="$y" r="$size" ${style(meta, isFill: true)} />',
-            );
-          } else {
-            final d =
-                'M ${x - size} $y L ${x + size} $y M $x ${y - size} L $x ${y + size}';
-            out.writeln('  <path ${attrs(obj, meta)} d="$d" ${style(meta)} />');
-          }
+          final pointColor = RenderStyle.colorToHex(
+            RenderStyle.parseColor(meta.stroke ?? '') ??
+                RenderStyle.defaultFinalOutputRoleColor(meta.role),
+          );
+          final dotStyle = 'fill="$pointColor" stroke="none"';
+          final fillShape = const {
+            'circle',
+            'square',
+            'diamond',
+          }.contains(pointShape);
+          out.writeln(
+            '  ${_pointMarkup(
+              shape: pointShape,
+              attributes: attrs(obj, meta),
+              style: style(meta, isFill: fillShape),
+              x: x,
+              y: y,
+              size: size,
+              dotStyle: dotStyle,
+            )}',
+          );
         case ResolvedText(:final x, :final y, :final content):
           _writeText(
             out,
@@ -1029,17 +1067,27 @@ class SvgExporter {
             policy: policy,
           );
           final pointShape = _pointShape(meta);
-          if (pointShape == 'circle') {
-            out.writeln(
-              '      <circle ${attrs(obj, meta)} cx="$x" cy="$y" r="$size" ${style(meta, isFill: true)} />',
-            );
-          } else {
-            final d =
-                'M ${x - size} $y L ${x + size} $y M $x ${y - size} L $x ${y + size}';
-            out.writeln(
-              '      <path ${attrs(obj, meta)} d="$d" ${style(meta)} />',
-            );
-          }
+          final pointColor = RenderStyle.colorToHex(
+            RenderStyle.parseColor(meta.stroke ?? '') ??
+                RenderStyle.defaultFinalOutputRoleColor(meta.role),
+          );
+          final dotStyle = 'fill="$pointColor" stroke="none"';
+          final fillShape = const {
+            'circle',
+            'square',
+            'diamond',
+          }.contains(pointShape);
+          out.writeln(
+            '      ${_pointMarkup(
+              shape: pointShape,
+              attributes: attrs(obj, meta),
+              style: style(meta, isFill: fillShape),
+              x: x,
+              y: y,
+              size: size,
+              dotStyle: dotStyle,
+            )}',
+          );
         case ResolvedText(:final x, :final y, :final content):
           _writeText(
             out,
