@@ -663,6 +663,9 @@ class _CADWorkbenchPageState extends State<CADWorkbenchPage> {
         screenSpace: settings.screenSpace,
         lineworkColor: themeInk,
         lineworkFillOpacity: settings.lineworkFillOpacity,
+        renderedStyle: isRenderedView
+            ? settings.resolvedRenderedStyle
+            : const ExportStyle(),
         visibility: RenderVisibility(
           roles: roles,
           overlaysEnabled:
@@ -1147,6 +1150,11 @@ objects:
                   _displayPreferences.modes[RenderMode.renderedView]?.roles ??
                   const {'point': false},
             ),
+            style:
+                _displayPreferences
+                    .modes[RenderMode.renderedView]
+                    ?.resolvedRenderedStyle ??
+                const ExportStyle(),
           ),
         ),
       );

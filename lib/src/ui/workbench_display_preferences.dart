@@ -23,6 +23,7 @@ class WorkbenchModeDisplaySettings {
     this.roles = const {},
     this.showDimensions = true,
     this.showAnnotations = true,
+    this.renderedStyle = const ExportStyle(),
   });
 
   final ScreenSpacePolicy screenSpacePolicy;
@@ -40,6 +41,18 @@ class WorkbenchModeDisplaySettings {
   final Map<String, bool> roles;
   final bool showDimensions;
   final bool showAnnotations;
+  final ExportStyle renderedStyle;
+
+  ExportStyle get resolvedRenderedStyle => ExportStyle(
+    stroke: renderedStyle.stroke,
+    fill: renderedStyle.fill,
+    opacity: renderedStyle.opacity,
+    strokeWidth: renderedStyle.strokeWidth,
+    dash: renderedStyle.dash,
+    fontSize: renderedStyle.fontSize == null
+        ? null
+        : renderedStyle.fontSize! * (96 / 72),
+  );
 
   static const workModeDefaults = WorkbenchModeDisplaySettings(
     roles: {
@@ -88,6 +101,7 @@ class WorkbenchModeDisplaySettings {
     Map<String, bool>? roles,
     bool? showDimensions,
     bool? showAnnotations,
+    ExportStyle? renderedStyle,
   }) => WorkbenchModeDisplaySettings(
     screenSpacePolicy: screenSpacePolicy ?? this.screenSpacePolicy,
     geometryStrokeWidth: geometryStrokeWidth ?? this.geometryStrokeWidth,
@@ -104,6 +118,7 @@ class WorkbenchModeDisplaySettings {
     roles: roles ?? this.roles,
     showDimensions: showDimensions ?? this.showDimensions,
     showAnnotations: showAnnotations ?? this.showAnnotations,
+    renderedStyle: renderedStyle ?? this.renderedStyle,
   );
 
   Map<String, Object?> toJson() => {
@@ -122,6 +137,14 @@ class WorkbenchModeDisplaySettings {
     'roles': roles,
     'showDimensions': showDimensions,
     'showAnnotations': showAnnotations,
+    'renderedStyle': {
+      'stroke': renderedStyle.stroke,
+      'fill': renderedStyle.fill,
+      'opacity': renderedStyle.opacity,
+      'strokeWidth': renderedStyle.strokeWidth,
+      'dash': renderedStyle.dash,
+      'fontSize': renderedStyle.fontSize,
+    },
   };
 
   factory WorkbenchModeDisplaySettings.fromJson(
@@ -139,6 +162,43 @@ class WorkbenchModeDisplaySettings {
         }
       }
     }
+    final rawStyle = value['renderedStyle'];
+    final renderedStyle = rawStyle is Map
+        ? ExportStyle(
+            stroke:
+                rawStyle['stroke'] is String &&
+                    (rawStyle['stroke'] as String).trim().isNotEmpty
+                ? (rawStyle['stroke'] as String).trim()
+                : null,
+            fill:
+                rawStyle['fill'] is String &&
+                    (rawStyle['fill'] as String).trim().isNotEmpty
+                ? (rawStyle['fill'] as String).trim()
+                : null,
+            opacity:
+                rawStyle['opacity'] is num &&
+                    (rawStyle['opacity'] as num).isFinite &&
+                    (rawStyle['opacity'] as num) >= 0 &&
+                    (rawStyle['opacity'] as num) <= 1
+                ? (rawStyle['opacity'] as num).toDouble()
+                : null,
+            strokeWidth:
+                rawStyle['strokeWidth'] is num &&
+                    (rawStyle['strokeWidth'] as num).isFinite &&
+                    (rawStyle['strokeWidth'] as num) > 0
+                ? (rawStyle['strokeWidth'] as num).toDouble()
+                : null,
+            dash: rawStyle['dash'] is String
+                ? rawStyle['dash'] as String
+                : null,
+            fontSize:
+                rawStyle['fontSize'] is num &&
+                    (rawStyle['fontSize'] as num).isFinite &&
+                    (rawStyle['fontSize'] as num) > 0
+                ? (rawStyle['fontSize'] as num).toDouble()
+                : null,
+          )
+        : defaults.renderedStyle;
     double number(String key, double fallback, {bool allowZero = false}) {
       final raw = value[key];
       if (raw is! num || !raw.isFinite) return fallback;
@@ -192,6 +252,7 @@ class WorkbenchModeDisplaySettings {
       showAnnotations: value['showAnnotations'] is bool
           ? value['showAnnotations'] as bool
           : defaults.showAnnotations,
+      renderedStyle: renderedStyle,
     );
   }
 }

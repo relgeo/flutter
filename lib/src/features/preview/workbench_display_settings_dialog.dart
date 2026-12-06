@@ -28,6 +28,7 @@ class _WorkbenchDisplaySettingsDialogState
     extends State<WorkbenchDisplaySettingsDialog> {
   late RenderMode selectedMode = widget.activeMode;
   late Map<RenderMode, WorkbenchModeDisplaySettings> modes = {...widget.modes};
+  int resetGeneration = 0;
 
   WorkbenchModeDisplaySettings get settings =>
       modes[selectedMode] ?? const WorkbenchModeDisplaySettings();
@@ -46,8 +47,10 @@ class _WorkbenchDisplaySettingsDialogState
     widget.onChanged(selectedMode, next);
   }
 
-  void resetSelectedMode() =>
-      update(WorkbenchModeDisplaySettings.defaultsFor(selectedMode));
+  void resetSelectedMode() {
+    setState(() => resetGeneration++);
+    update(WorkbenchModeDisplaySettings.defaultsFor(selectedMode));
+  }
 
   void updateNumber(String key, String raw) {
     final value = double.tryParse(raw);
@@ -68,6 +71,52 @@ class _WorkbenchDisplaySettingsDialogState
       'lineworkFillOpacity' => settings.copyWith(lineworkFillOpacity: value),
       _ => settings,
     });
+  }
+
+  void updateRenderedStyle({
+    String? stroke,
+    String? fill,
+    String? dash,
+    double? opacity,
+    double? strokeWidth,
+    double? fontSize,
+    String? clear,
+  }) {
+    final current = settings.renderedStyle;
+    update(
+      settings.copyWith(
+        renderedStyle: ExportStyle(
+          stroke: clear == 'stroke' ? null : stroke ?? current.stroke,
+          fill: clear == 'fill' ? null : fill ?? current.fill,
+          opacity: clear == 'opacity' ? null : opacity ?? current.opacity,
+          strokeWidth: clear == 'strokeWidth'
+              ? null
+              : strokeWidth ?? current.strokeWidth,
+          dash: clear == 'dash' ? null : dash ?? current.dash,
+          fontSize: clear == 'fontSize' ? null : fontSize ?? current.fontSize,
+        ),
+      ),
+    );
+  }
+
+  void updateRenderedNumber(String key, String raw) {
+    if (raw.isEmpty) {
+      updateRenderedStyle(clear: key);
+      return;
+    }
+    final value = double.tryParse(raw);
+    if (value == null || !value.isFinite) return;
+    switch (key) {
+      case 'opacity':
+        if (value >= 0 && value <= 1) updateRenderedStyle(opacity: value);
+        break;
+      case 'strokeWidth':
+        if (value > 0) updateRenderedStyle(strokeWidth: value);
+        break;
+      case 'fontSize':
+        if (value > 0) updateRenderedStyle(fontSize: value);
+        break;
+    }
   }
 
   bool _defaultRoleVisibility(String role) =>
@@ -240,6 +289,58 @@ class _WorkbenchDisplaySettingsDialogState
                   '0–1',
                 ),
               ],
+              if (selectedMode == RenderMode.renderedView) ...[
+                const Divider(),
+                _sectionTitle('RenderedView style'),
+                const Text(
+                  'Used by the RenderedView preview and SVG export when the DSL does not define a value.',
+                ),
+                TextFormField(
+                  key: Key('display-renderedView-stroke-$resetGeneration'),
+                  initialValue: settings.renderedStyle.stroke ?? '',
+                  decoration: const InputDecoration(labelText: 'Stroke'),
+                  onChanged: (value) => updateRenderedStyle(
+                    stroke: value.isEmpty ? null : value,
+                    clear: value.isEmpty ? 'stroke' : null,
+                  ),
+                ),
+                TextFormField(
+                  key: Key('display-renderedView-fill-$resetGeneration'),
+                  initialValue: settings.renderedStyle.fill ?? '',
+                  decoration: const InputDecoration(labelText: 'Fill'),
+                  onChanged: (value) => updateRenderedStyle(
+                    fill: value.isEmpty ? null : value,
+                    clear: value.isEmpty ? 'fill' : null,
+                  ),
+                ),
+                _renderedNumberField(
+                  'Opacity',
+                  'opacity',
+                  settings.renderedStyle.opacity,
+                  '0–1',
+                ),
+                _renderedNumberField(
+                  'Stroke width',
+                  'strokeWidth',
+                  settings.renderedStyle.strokeWidth,
+                  'scene unit',
+                ),
+                TextFormField(
+                  key: Key('display-renderedView-dash-$resetGeneration'),
+                  initialValue: settings.renderedStyle.dash ?? '',
+                  decoration: const InputDecoration(labelText: 'Dash pattern'),
+                  onChanged: (value) => updateRenderedStyle(
+                    dash: value.isEmpty ? null : value,
+                    clear: value.isEmpty ? 'dash' : null,
+                  ),
+                ),
+                _renderedNumberField(
+                  'Font size',
+                  'fontSize',
+                  settings.renderedStyle.fontSize,
+                  'pt',
+                ),
+              ],
             ],
           ),
         ),
@@ -276,6 +377,21 @@ class _WorkbenchDisplaySettingsDialogState
       keyboardType: const TextInputType.numberWithOptions(decimal: true),
       decoration: InputDecoration(labelText: '$label ($unit)'),
       onChanged: (raw) => updateNumber(keyName, raw),
+    );
+  }
+
+  Widget _renderedNumberField(
+    String label,
+    String keyName,
+    double? value,
+    String unit,
+  ) {
+    return TextFormField(
+      key: Key('display-renderedView-$keyName-$resetGeneration'),
+      initialValue: value?.toString() ?? '',
+      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      decoration: InputDecoration(labelText: '$label ($unit)'),
+      onChanged: (raw) => updateRenderedNumber(keyName, raw),
     );
   }
 }

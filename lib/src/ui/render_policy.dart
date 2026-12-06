@@ -120,6 +120,7 @@ class PreviewConfig {
   final RenderTarget target;
   final ScreenSpaceConfig screenSpace;
   final RenderVisibility visibility;
+  final ExportStyle renderedStyle;
   final String lineworkColor;
   final double lineworkFillOpacity;
 
@@ -128,6 +129,7 @@ class PreviewConfig {
     this.target = const RenderTarget.scene(),
     this.screenSpace = const ScreenSpaceConfig(),
     this.visibility = const RenderVisibility(),
+    this.renderedStyle = const ExportStyle(),
     this.lineworkColor = '#1f2937',
     this.lineworkFillOpacity = 0.5,
   }) : assert(lineworkFillOpacity >= 0 && lineworkFillOpacity <= 1);
@@ -289,6 +291,7 @@ class ResolvedRenderPolicy {
     var opacity = meta.opacity;
     var strokeWidth = meta.strokeWidth;
     var dash = meta.dash;
+    final extra = Map<String, dynamic>.from(meta.extra);
 
     if (mode == RenderMode.linework) {
       if (stroke?.trim().toLowerCase() != 'none') stroke = lineworkColor;
@@ -306,6 +309,9 @@ class ResolvedRenderPolicy {
       opacity ??= exportStyle.opacity;
       strokeWidth ??= exportStyle.strokeWidth;
       dash ??= exportStyle.dash;
+      if (extra['fontSize'] == null && exportStyle.fontSize != null) {
+        extra['fontSize'] = '${exportStyle.fontSize}px';
+      }
     }
 
     final helper = const {'construction', 'guide', 'centerline', 'hidden'};
@@ -339,7 +345,7 @@ class ResolvedRenderPolicy {
       quantity: meta.quantity,
       finish: meta.finish,
       tolerance: meta.tolerance,
-      extra: meta.extra,
+      extra: extra,
     );
   }
 
@@ -421,7 +427,8 @@ class RenderPolicyResolver {
       visibility: visibility,
       lineworkColor: preview?.lineworkColor ?? '#1f2937',
       lineworkFillOpacity: preview?.lineworkFillOpacity ?? 0.5,
-      exportStyle: exportConfig?.style ?? const ExportStyle(),
+      exportStyle:
+          exportConfig?.style ?? preview?.renderedStyle ?? const ExportStyle(),
       // The display-policy defaults apply even when callers use the legacy
       // generateSVG(scene) entry point without a RenderRequest.
       normativeVisibility: true,
