@@ -5,52 +5,73 @@ import 'package:relgeo_flutter/src/ui/render_policy.dart';
 import 'package:relgeo_flutter/src/ui/workbench_display_preferences.dart';
 
 void main() {
-  testWidgets('mode dialog edits screen sizes in display units and resets', (
+  testWidgets('mode tabs edit and reset settings without changing preview mode', (
     tester,
   ) async {
-    var changed = const WorkbenchModeDisplaySettings();
+    var activePreviewMode = RenderMode.linework;
+    final modes = {
+      for (final mode in RenderMode.values)
+        mode: const WorkbenchModeDisplaySettings(),
+    };
+    final updated = <RenderMode, WorkbenchModeDisplaySettings>{...modes};
+
     await tester.pumpWidget(
       MaterialApp(
         home: Builder(
           builder: (context) => Scaffold(
             body: WorkbenchDisplaySettingsDialog(
-              mode: RenderMode.linework,
-              settings: changed,
-              onChanged: (value) => changed = value,
+              activeMode: activePreviewMode,
+              modes: updated,
+              onChanged: (mode, settings) => updated[mode] = settings,
             ),
           ),
         ),
       ),
     );
 
+    expect(find.text('Linework'), findsOneWidget);
+    expect(find.text('ShadedView'), findsOneWidget);
+    expect(find.text('RenderedView'), findsOneWidget);
     expect(find.text('Point diameter (px)'), findsOneWidget);
-    expect(find.text('Non-object text size (pt)'), findsOneWidget);
-    expect(find.text('Linework color'), findsOneWidget);
-    expect(find.text('RenderedView'), findsNothing);
+    expect(find.text('Linework color'), findsNothing);
 
     await tester.enterText(
-      find.byKey(const Key('display-pointDiameter')),
+      find.byKey(const Key('display-linework-pointDiameter')),
       '12',
     );
     await tester.pump();
-    expect(changed.pointDiameter, 12);
-    expect(changed.screenSpace.pointSize, 6);
+    expect(updated[RenderMode.linework]!.pointDiameter, 12);
+    expect(updated[RenderMode.linework]!.screenSpace.pointSize, 6);
+    expect(activePreviewMode, RenderMode.linework);
 
-    await tester.tap(find.byKey(const Key('reset-preview-mode-settings')));
-    await tester.pump();
-    expect(changed.pointDiameter, 8);
+    await tester.ensureVisible(find.text('ShadedView'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('ShadedView'));
+    await tester.pumpAndSettle();
+    expect(find.text('Point diameter (px)'), findsOneWidget);
+    expect(find.byKey(const Key('display-shadedView-pointDiameter')), findsOneWidget);
+    expect(activePreviewMode, RenderMode.linework);
+
+    await tester.tap(find.text('Reset ShadedView'));
+    await tester.pumpAndSettle();
+    expect(updated[RenderMode.shadedView]!.pointDiameter, 8);
+    expect(updated[RenderMode.linework]!.pointDiameter, 12);
+    expect(activePreviewMode, RenderMode.linework);
   });
 
-  testWidgets('RenderedView settings do not expose work-preview sizing', (
+  testWidgets('RenderedView hides editor sizing, grid, and overlay controls', (
     tester,
   ) async {
     await tester.pumpWidget(
-      const MaterialApp(
+      MaterialApp(
         home: Scaffold(
           body: WorkbenchDisplaySettingsDialog(
-            mode: RenderMode.renderedView,
-            settings: WorkbenchModeDisplaySettings(),
-            onChanged: _ignoreSettings,
+            activeMode: RenderMode.renderedView,
+            modes: {
+              for (final mode in RenderMode.values)
+                mode: const WorkbenchModeDisplaySettings(),
+            },
+            onChanged: (_, _) {},
           ),
         ),
       ),
@@ -58,8 +79,10 @@ void main() {
 
     expect(find.text('Geometry stroke (px)'), findsNothing);
     expect(find.text('Point diameter (px)'), findsNothing);
-    expect(find.text('Show grid'), findsOneWidget);
+    expect(find.text('Grid'), findsNothing);
+    expect(find.text('Dimensions'), findsNothing);
+    expect(find.text('Annotations'), findsNothing);
+    expect(find.text('Object roles'), findsOneWidget);
+    expect(find.text('Final'), findsOneWidget);
   });
 }
-
-void _ignoreSettings(WorkbenchModeDisplaySettings _) {}

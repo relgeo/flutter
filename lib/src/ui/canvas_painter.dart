@@ -136,7 +136,9 @@ class CanvasPainter extends CustomPainter {
     _paintObjectMap(canvas, scene.objects, scene.objects);
     canvas.restore();
 
-    _paintSelection(canvas);
+    if (renderPolicy.mode != RenderMode.renderedView) {
+      _paintSelection(canvas);
+    }
 
     // ─── Constraint Violations overlay ───────
 

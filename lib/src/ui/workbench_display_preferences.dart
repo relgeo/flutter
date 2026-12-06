@@ -13,12 +13,16 @@ class WorkbenchModeDisplaySettings {
     this.helperStrokeWidth = 1,
     this.pointDiameter = 8,
     this.arrowheadSize = 8,
-    this.markerSize = 5,
-    this.nonObjectTextSize = 12,
-    this.lineworkColor = '#1f2937',
+    this.markerSize = 6,
+    this.nonObjectTextSize = 8,
     this.lineworkFillOpacity = 0.5,
     this.showGrid = true,
-    this.roles = const {'point': false},
+    this.showAnchors = false,
+    this.showLabels = false,
+    this.showBoundingBoxes = false,
+    this.roles = const {},
+    this.showDimensions = true,
+    this.showAnnotations = true,
   });
 
   final ScreenSpacePolicy screenSpacePolicy;
@@ -28,10 +32,33 @@ class WorkbenchModeDisplaySettings {
   final double arrowheadSize;
   final double markerSize;
   final double nonObjectTextSize;
-  final String lineworkColor;
   final double lineworkFillOpacity;
   final bool showGrid;
+  final bool showAnchors;
+  final bool showLabels;
+  final bool showBoundingBoxes;
   final Map<String, bool> roles;
+  final bool showDimensions;
+  final bool showAnnotations;
+
+  static const workModeDefaults = WorkbenchModeDisplaySettings(
+    roles: {
+      'point': true,
+      'final': true,
+      'construction': true,
+      'guide': true,
+      'centerline': true,
+      'hidden': true,
+      'section': true,
+      'cut': true,
+      'fold': true,
+    },
+  );
+
+  static const renderedViewDefaults = WorkbenchModeDisplaySettings();
+
+  static WorkbenchModeDisplaySettings defaultsFor(RenderMode mode) =>
+      mode == RenderMode.renderedView ? renderedViewDefaults : workModeDefaults;
 
   ScreenSpaceConfig get screenSpace => ScreenSpaceConfig(
     policy: screenSpacePolicy,
@@ -40,7 +67,9 @@ class WorkbenchModeDisplaySettings {
     pointSize: pointDiameter / 2,
     arrowheadSize: arrowheadSize,
     markerSize: markerSize,
-    nonObjectTextSize: nonObjectTextSize,
+    // Display settings store typography in points; renderer policy consumes
+    // logical/CSS pixels, matching the Playground conversion.
+    nonObjectTextSize: nonObjectTextSize * (96 / 72),
   );
 
   WorkbenchModeDisplaySettings copyWith({
@@ -51,10 +80,14 @@ class WorkbenchModeDisplaySettings {
     double? arrowheadSize,
     double? markerSize,
     double? nonObjectTextSize,
-    String? lineworkColor,
     double? lineworkFillOpacity,
     bool? showGrid,
+    bool? showAnchors,
+    bool? showLabels,
+    bool? showBoundingBoxes,
     Map<String, bool>? roles,
+    bool? showDimensions,
+    bool? showAnnotations,
   }) => WorkbenchModeDisplaySettings(
     screenSpacePolicy: screenSpacePolicy ?? this.screenSpacePolicy,
     geometryStrokeWidth: geometryStrokeWidth ?? this.geometryStrokeWidth,
@@ -63,10 +96,14 @@ class WorkbenchModeDisplaySettings {
     arrowheadSize: arrowheadSize ?? this.arrowheadSize,
     markerSize: markerSize ?? this.markerSize,
     nonObjectTextSize: nonObjectTextSize ?? this.nonObjectTextSize,
-    lineworkColor: lineworkColor ?? this.lineworkColor,
     lineworkFillOpacity: lineworkFillOpacity ?? this.lineworkFillOpacity,
     showGrid: showGrid ?? this.showGrid,
+    showAnchors: showAnchors ?? this.showAnchors,
+    showLabels: showLabels ?? this.showLabels,
+    showBoundingBoxes: showBoundingBoxes ?? this.showBoundingBoxes,
     roles: roles ?? this.roles,
+    showDimensions: showDimensions ?? this.showDimensions,
+    showAnnotations: showAnnotations ?? this.showAnnotations,
   );
 
   Map<String, Object?> toJson() => {
@@ -77,16 +114,24 @@ class WorkbenchModeDisplaySettings {
     'arrowheadSize': arrowheadSize,
     'markerSize': markerSize,
     'nonObjectTextSize': nonObjectTextSize,
-    'lineworkColor': lineworkColor,
     'lineworkFillOpacity': lineworkFillOpacity,
     'showGrid': showGrid,
+    'showAnchors': showAnchors,
+    'showLabels': showLabels,
+    'showBoundingBoxes': showBoundingBoxes,
     'roles': roles,
+    'showDimensions': showDimensions,
+    'showAnnotations': showAnnotations,
   };
 
-  factory WorkbenchModeDisplaySettings.fromJson(Object? value) {
-    if (value is! Map) return const WorkbenchModeDisplaySettings();
+  factory WorkbenchModeDisplaySettings.fromJson(
+    Object? value, {
+    RenderMode mode = RenderMode.renderedView,
+  }) {
+    final defaults = defaultsFor(mode);
+    if (value is! Map) return defaults;
     final rolesValue = value['roles'];
-    final roles = <String, bool>{'point': false};
+    final roles = <String, bool>{...defaults.roles};
     if (rolesValue is Map) {
       for (final entry in rolesValue.entries) {
         if (entry.key is String && entry.value is bool) {
@@ -107,19 +152,46 @@ class WorkbenchModeDisplaySettings {
       screenSpacePolicy:
           value['screenSpacePolicy'] == ScreenSpacePolicy.relative.name
           ? ScreenSpacePolicy.relative
-          : ScreenSpacePolicy.staticSize,
-      geometryStrokeWidth: number('geometryStrokeWidth', 2),
-      helperStrokeWidth: number('helperStrokeWidth', 1),
-      pointDiameter: number('pointDiameter', 8),
-      arrowheadSize: number('arrowheadSize', 8),
-      markerSize: number('markerSize', 5),
-      nonObjectTextSize: number('nonObjectTextSize', 12),
-      lineworkColor: value['lineworkColor'] is String
-          ? value['lineworkColor'] as String
-          : '#1f2937',
-      lineworkFillOpacity: number('lineworkFillOpacity', 0.5, allowZero: true),
-      showGrid: value['showGrid'] is bool ? value['showGrid'] as bool : true,
+          : defaults.screenSpacePolicy,
+      geometryStrokeWidth: number(
+        'geometryStrokeWidth',
+        defaults.geometryStrokeWidth,
+      ),
+      helperStrokeWidth: number(
+        'helperStrokeWidth',
+        defaults.helperStrokeWidth,
+      ),
+      pointDiameter: number('pointDiameter', defaults.pointDiameter),
+      arrowheadSize: number('arrowheadSize', defaults.arrowheadSize),
+      markerSize: number('markerSize', defaults.markerSize),
+      nonObjectTextSize: number(
+        'nonObjectTextSize',
+        defaults.nonObjectTextSize,
+      ),
+      lineworkFillOpacity: number(
+        'lineworkFillOpacity',
+        defaults.lineworkFillOpacity,
+        allowZero: true,
+      ),
+      showGrid: value['showGrid'] is bool
+          ? value['showGrid'] as bool
+          : defaults.showGrid,
+      showAnchors: value['showAnchors'] is bool
+          ? value['showAnchors'] as bool
+          : defaults.showAnchors,
+      showLabels: value['showLabels'] is bool
+          ? value['showLabels'] as bool
+          : defaults.showLabels,
+      showBoundingBoxes: value['showBoundingBoxes'] is bool
+          ? value['showBoundingBoxes'] as bool
+          : defaults.showBoundingBoxes,
       roles: roles,
+      showDimensions: value['showDimensions'] is bool
+          ? value['showDimensions'] as bool
+          : defaults.showDimensions,
+      showAnnotations: value['showAnnotations'] is bool
+          ? value['showAnnotations'] as bool
+          : defaults.showAnnotations,
     );
   }
 }
@@ -129,9 +201,10 @@ class WorkbenchDisplayPreferences {
   const WorkbenchDisplayPreferences({
     this.mode = RenderMode.renderedView,
     this.modes = const {
-      RenderMode.linework: WorkbenchModeDisplaySettings(),
-      RenderMode.shadedView: WorkbenchModeDisplaySettings(),
-      RenderMode.renderedView: WorkbenchModeDisplaySettings(),
+      RenderMode.linework: WorkbenchModeDisplaySettings.workModeDefaults,
+      RenderMode.shadedView: WorkbenchModeDisplaySettings.workModeDefaults,
+      RenderMode.renderedView:
+          WorkbenchModeDisplaySettings.renderedViewDefaults,
     },
   });
 
@@ -171,6 +244,7 @@ class WorkbenchDisplayPreferences {
     for (final mode in RenderMode.values) {
       modes[mode] = WorkbenchModeDisplaySettings.fromJson(
         rawModes is Map ? rawModes[mode.name] : null,
+        mode: mode,
       );
     }
     return WorkbenchDisplayPreferences(

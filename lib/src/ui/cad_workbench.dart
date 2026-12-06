@@ -507,6 +507,18 @@ class _CADWorkbenchPageState extends State<CADWorkbenchPage> {
       value,
       profileOverlay: _overlayFromProfile(_workbenchProfile),
     );
+    if (value) {
+      final overlay = _overlayFromProfile(_workbenchProfile);
+      final mode = _displayPreferences.mode;
+      _setModeDisplaySettings(
+        mode,
+        _displayPreferences.active.copyWith(
+          showAnchors: overlay.showAnchors,
+          showLabels: overlay.showLabels,
+          showBoundingBoxes: overlay.showBoundingBoxes,
+        ),
+      );
+    }
     _persistWorkbenchPreferences();
   }
 
@@ -515,16 +527,65 @@ class _CADWorkbenchPageState extends State<CADWorkbenchPage> {
       value,
       profileHiddenRoles: _hiddenRolesFromProfile(_workbenchProfile),
     );
+    if (value) {
+      final hiddenRoles = _hiddenRolesFromProfile(_workbenchProfile);
+      final mode = _displayPreferences.mode;
+      final roles = <String, bool>{..._displayPreferences.active.roles};
+      for (final role in [
+        'point',
+        ...technicalRoles.where(
+          (role) => role != 'dimension' && role != 'annotation',
+        ),
+      ]) {
+        roles[role] = !hiddenRoles.contains(role);
+      }
+      _setModeDisplaySettings(
+        mode,
+        _displayPreferences.active.copyWith(
+          roles: roles,
+          showDimensions: !hiddenRoles.contains('dimension'),
+          showAnnotations: !hiddenRoles.contains('annotation'),
+        ),
+      );
+    }
     _persistWorkbenchPreferences();
   }
 
   void _setOverlayManual(OverlayOptions overlay) {
     _overlayController.setOverlayManual(overlay);
+    final mode = _displayPreferences.mode;
+    _setModeDisplaySettings(
+      mode,
+      _displayPreferences.active.copyWith(
+        showAnchors: overlay.showAnchors,
+        showLabels: overlay.showLabels,
+        showBoundingBoxes: overlay.showBoundingBoxes,
+      ),
+    );
     _persistWorkbenchPreferences();
   }
 
   void _setHiddenRolesManual(Set<String> hiddenRoles) {
     _overlayController.setHiddenRolesManual(hiddenRoles);
+    final mode = _displayPreferences.mode;
+    final roles = <String, bool>{..._displayPreferences.active.roles};
+    for (final role in [
+      'point',
+      ...technicalRoles.where(
+        (role) => role != 'dimension' && role != 'annotation',
+      ),
+    ]) {
+      roles[role] = !hiddenRoles.contains(role);
+    }
+    final current = _displayPreferences.active;
+    _setModeDisplaySettings(
+      mode,
+      current.copyWith(
+        roles: roles,
+        showDimensions: !hiddenRoles.contains('dimension'),
+        showAnnotations: !hiddenRoles.contains('annotation'),
+      ),
+    );
     _persistWorkbenchPreferences();
   }
 
@@ -534,11 +595,11 @@ class _CADWorkbenchPageState extends State<CADWorkbenchPage> {
     WorkbenchDisplayPreferencesStore.save(next);
   }
 
-  void _setActiveDisplaySettings(WorkbenchModeDisplaySettings settings) {
-    final next = _displayPreferences.updateMode(
-      _displayPreferences.mode,
-      settings,
-    );
+  void _setModeDisplaySettings(
+    RenderMode mode,
+    WorkbenchModeDisplaySettings settings,
+  ) {
+    final next = _displayPreferences.updateMode(mode, settings);
     setState(() => _displayPreferences = next);
     WorkbenchDisplayPreferencesStore.save(next);
   }
@@ -547,31 +608,60 @@ class _CADWorkbenchPageState extends State<CADWorkbenchPage> {
     showDialog<void>(
       context: context,
       builder: (context) => WorkbenchDisplaySettingsDialog(
-        mode: _displayPreferences.mode,
-        settings: _displayPreferences.active,
-        onChanged: _setActiveDisplaySettings,
+        activeMode: _displayPreferences.mode,
+        modes: _displayPreferences.modes,
+        onChanged: _setModeDisplaySettings,
       ),
     );
   }
 
-  RenderRequest _workbenchPreviewRequest() {
+  String _themeInkHex(BuildContext context) {
+    final theme = Theme.of(context);
+    final color =
+        theme.extension<RelGeoThemeExtension>()?.canvasTextColor ??
+        theme.colorScheme.onSurface;
+    final rgb = color.toARGB32().toRadixString(16).padLeft(8, '0').substring(2);
+    return '#$rgb';
+  }
+
+  RenderRequest _workbenchPreviewRequest({required String themeInk}) {
     final settings = _displayPreferences.active;
-    final roles = <String, bool>{
-      for (final role in _overlayController.hiddenRoles) role: false,
-      ...settings.roles,
-    };
+    final isRenderedView = _displayPreferences.mode == RenderMode.renderedView;
+    final roles = <String, bool>{};
+    if (!isRenderedView) {
+      for (final role in _overlayController.hiddenRoles) {
+        if (role != 'dimension' && role != 'annotation') roles[role] = false;
+      }
+      roles.addAll(
+        Map.fromEntries(
+          settings.roles.entries.where(
+            (entry) => entry.key != 'dimension' && entry.key != 'annotation',
+          ),
+        ),
+      );
+      roles['dimension'] = settings.showDimensions;
+      roles['annotation'] = settings.showAnnotations;
+    } else {
+      roles.addAll(settings.roles);
+    }
     final sheetId = _selectedSheetId;
     final target = sheetId == null
         ? const RenderTarget.scene()
         : RenderTarget.sheet(sheetId);
-    final overlay = _overlayController.overlay;
+    final overlay = isRenderedView
+        ? const OverlayOptions()
+        : OverlayOptions(
+            showAnchors: settings.showAnchors,
+            showLabels: settings.showLabels,
+            showBoundingBoxes: settings.showBoundingBoxes,
+          );
     return RenderRequest(
       mode: _displayPreferences.mode,
       preview: PreviewConfig(
         mode: _displayPreferences.mode,
         target: target,
         screenSpace: settings.screenSpace,
-        lineworkColor: settings.lineworkColor,
+        lineworkColor: themeInk,
         lineworkFillOpacity: settings.lineworkFillOpacity,
         visibility: RenderVisibility(
           roles: roles,
@@ -1050,9 +1140,13 @@ objects:
             target: sheetId == null
                 ? const RenderTarget.scene()
                 : RenderTarget.sheet(sheetId),
-            // Export is an explicit output request. Preview role filters and
-            // overlay preferences are intentionally not copied implicitly.
-            visibility: const RenderVisibility(),
+            // RenderedView role settings are shared by its editor preview and
+            // export. Work-mode roles and all editor overlays stay excluded.
+            visibility: RenderVisibility(
+              roles:
+                  _displayPreferences.modes[RenderMode.renderedView]?.roles ??
+                  const {'point': false},
+            ),
           ),
         ),
       );
@@ -1890,7 +1984,9 @@ objects:
             viewportController: _viewportController.transformationController,
             scene: _scene,
             displayBounds: _displayBounds,
-            overlay: _overlayController.overlay,
+            overlay: _displayPreferences.mode == RenderMode.renderedView
+                ? const OverlayOptions()
+                : _overlayController.overlay,
             zoomLevel: _zoomLevel.value,
             selectedSheetId: _selectedSheetId,
             hiddenRoles: _overlayController.hiddenRoles,
@@ -1906,8 +2002,12 @@ objects:
             selectedObjectId: _selectionController.selectedObjectId,
             onCanvasTap: _selectObjectAt,
             showGraph: _showSceneGraph,
-            showGrid: _displayPreferences.active.showGrid,
-            renderRequest: _workbenchPreviewRequest(),
+            showGrid:
+                _displayPreferences.mode != RenderMode.renderedView &&
+                _displayPreferences.active.showGrid,
+            renderRequest: _workbenchPreviewRequest(
+              themeInk: _themeInkHex(context),
+            ),
             onToggleGraph: () =>
                 setState(() => _showSceneGraph = !_showSceneGraph),
             onSelectObject: _selectionController.select,
@@ -1968,10 +2068,23 @@ objects:
   }
 
   Widget _buildOverlayToolbar(WorkbenchVisualProfile chromeProfile) {
+    if (_displayPreferences.mode == RenderMode.renderedView) {
+      return const SizedBox.shrink();
+    }
     return WorkbenchOverlayToolbar(
       visualProfile: chromeProfile,
-      overlay: _overlayController.overlay,
-      hiddenRoles: _overlayController.hiddenRoles,
+      overlay: OverlayOptions(
+        showAnchors: _displayPreferences.active.showAnchors,
+        showLabels: _displayPreferences.active.showLabels,
+        showBoundingBoxes: _displayPreferences.active.showBoundingBoxes,
+      ),
+      hiddenRoles: {
+        ..._displayPreferences.active.roles.entries
+            .where((entry) => !entry.value)
+            .map((entry) => entry.key),
+        if (!_displayPreferences.active.showDimensions) 'dimension',
+        if (!_displayPreferences.active.showAnnotations) 'annotation',
+      },
       followProfileOverlay: _overlayController.followProfileOverlay,
       followProfileRoleFilter: _overlayController.followProfileRoleFilter,
       onFollowProfileOverlayChanged: _setFollowProfileOverlay,

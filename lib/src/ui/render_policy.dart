@@ -292,10 +292,14 @@ class ResolvedRenderPolicy {
 
     if (mode == RenderMode.linework) {
       if (stroke?.trim().toLowerCase() != 'none') stroke = lineworkColor;
-      if (fill?.trim().toLowerCase() != 'none') fill = lineworkColor;
-      if (fill != null) {
+      if (fill != null && fill.trim().toLowerCase() != 'none') {
+        fill = lineworkColor;
         opacity = (opacity ?? 1) * lineworkFillOpacity;
       }
+    } else if (mode == RenderMode.shadedView && stroke == null) {
+      // Missing ShadedView strokes follow the active theme ink passed by the
+      // workbench. Explicit DSL colors and `stroke: none` remain authoritative.
+      stroke = lineworkColor;
     } else if (mode == RenderMode.renderedView) {
       stroke ??= exportStyle.stroke;
       fill ??= exportStyle.fill;

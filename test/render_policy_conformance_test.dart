@@ -115,6 +115,44 @@ void main() {
     },
   );
 
+  test('work modes use theme ink only for unspecified colors and preserve no fill', () {
+    final linework = RenderPolicyResolver.resolve(
+      _scene(),
+      request: const RenderRequest(
+        preview: PreviewConfig(
+          mode: RenderMode.linework,
+          lineworkColor: '#00aa88',
+          lineworkFillOpacity: 0.5,
+        ),
+      ),
+    );
+    final shaded = RenderPolicyResolver.resolve(
+      _scene(),
+      request: const RenderRequest(
+        preview: PreviewConfig(
+          mode: RenderMode.shadedView,
+          lineworkColor: '#00aa88',
+        ),
+      ),
+    );
+
+    expect(linework.resolveMeta(Meta(), _scene()).stroke, '#00aa88');
+    expect(linework.resolveMeta(Meta(), _scene()).fill, isNull);
+    expect(
+      linework.resolveMeta(Meta(fill: '#ff0000'), _scene()).fill,
+      '#00aa88',
+    );
+    expect(
+      shaded.resolveMeta(Meta(), _scene()).stroke,
+      '#00aa88',
+    );
+    expect(
+      shaded.resolveMeta(Meta(stroke: '#112233'), _scene()).stroke,
+      '#112233',
+    );
+    expect(shaded.resolveMeta(Meta(stroke: 'none'), _scene()).stroke, 'none');
+  });
+
   test('unsupported export format is rejected before renderer output', () {
     expect(
       () => RenderPolicyResolver.resolve(
