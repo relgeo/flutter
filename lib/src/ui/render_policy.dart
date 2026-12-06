@@ -140,6 +140,10 @@ class ExportStyle {
   final String? fill;
   final double? opacity;
   final double? strokeWidth;
+  final double? helperStrokeWidth;
+  final double? pointDiameter;
+  final double? arrowheadSize;
+  final double? markerSize;
   final String? dash;
   final double? fontSize;
 
@@ -148,6 +152,10 @@ class ExportStyle {
     this.fill,
     this.opacity,
     this.strokeWidth,
+    this.helperStrokeWidth,
+    this.pointDiameter,
+    this.arrowheadSize,
+    this.markerSize,
     this.dash,
     this.fontSize,
   });
@@ -307,10 +315,32 @@ class ResolvedRenderPolicy {
       stroke ??= exportStyle.stroke;
       fill ??= exportStyle.fill;
       opacity ??= exportStyle.opacity;
-      strokeWidth ??= exportStyle.strokeWidth;
+      final helperRole = const {
+        'construction',
+        'guide',
+        'centerline',
+        'hidden',
+      }.contains(meta.role);
+      final configuredStrokeWidth = helperRole
+          ? exportStyle.helperStrokeWidth ?? exportStyle.strokeWidth
+          : exportStyle.strokeWidth;
+      strokeWidth ??= configuredStrokeWidth == null
+          ? null
+          : RenderPolicyResolver.authoredStrokeWidth(
+              '${configuredStrokeWidth}mm',
+              scene.unit,
+            );
       dash ??= exportStyle.dash;
       if (extra['fontSize'] == null && exportStyle.fontSize != null) {
         extra['fontSize'] = '${exportStyle.fontSize}px';
+      }
+      if ((meta.role == 'dimension' || meta.role == 'annotation') &&
+          extra['arrowSize'] == null &&
+          exportStyle.arrowheadSize != null) {
+        extra['arrowSize'] = RenderPolicyResolver.authoredStrokeWidth(
+          '${exportStyle.arrowheadSize}mm',
+          scene.unit,
+        );
       }
     }
 
@@ -355,7 +385,19 @@ class ResolvedRenderPolicy {
       final parsed = double.tryParse(authored.toString());
       if (parsed != null && parsed.isFinite && parsed > 0) return parsed;
     }
-    return mode == RenderMode.renderedView ? 0.0 : screenSpace.pointSize;
+    if (mode == RenderMode.renderedView) {
+      final pointShape = meta.extra['pointShape']?.toString().trim() ?? 'plus';
+      final configured = pointShape == 'plus' || pointShape == 'cross'
+          ? exportStyle.markerSize ?? exportStyle.pointDiameter
+          : exportStyle.pointDiameter ?? exportStyle.markerSize;
+      if (configured == null) return 0.0;
+      final diameter = RenderPolicyResolver.authoredStrokeWidth(
+        '${configured}mm',
+        scene.unit,
+      );
+      return diameter == null ? 0.0 : diameter / 2;
+    }
+    return screenSpace.pointSize;
   }
 }
 

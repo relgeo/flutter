@@ -79,6 +79,10 @@ class _WorkbenchDisplaySettingsDialogState
     String? dash,
     double? opacity,
     double? strokeWidth,
+    double? helperStrokeWidth,
+    double? pointDiameter,
+    double? arrowheadSize,
+    double? markerSize,
     double? fontSize,
     String? clear,
   }) {
@@ -92,6 +96,18 @@ class _WorkbenchDisplaySettingsDialogState
           strokeWidth: clear == 'strokeWidth'
               ? null
               : strokeWidth ?? current.strokeWidth,
+          helperStrokeWidth: clear == 'helperStrokeWidth'
+              ? null
+              : helperStrokeWidth ?? current.helperStrokeWidth,
+          pointDiameter: clear == 'pointDiameter'
+              ? null
+              : pointDiameter ?? current.pointDiameter,
+          arrowheadSize: clear == 'arrowheadSize'
+              ? null
+              : arrowheadSize ?? current.arrowheadSize,
+          markerSize: clear == 'markerSize'
+              ? null
+              : markerSize ?? current.markerSize,
           dash: clear == 'dash' ? null : dash ?? current.dash,
           fontSize: clear == 'fontSize' ? null : fontSize ?? current.fontSize,
         ),
@@ -112,6 +128,18 @@ class _WorkbenchDisplaySettingsDialogState
         break;
       case 'strokeWidth':
         if (value > 0) updateRenderedStyle(strokeWidth: value);
+        break;
+      case 'helperStrokeWidth':
+        if (value > 0) updateRenderedStyle(helperStrokeWidth: value);
+        break;
+      case 'pointDiameter':
+        if (value > 0) updateRenderedStyle(pointDiameter: value);
+        break;
+      case 'arrowheadSize':
+        if (value > 0) updateRenderedStyle(arrowheadSize: value);
+        break;
+      case 'markerSize':
+        if (value > 0) updateRenderedStyle(markerSize: value);
         break;
       case 'fontSize':
         if (value > 0) updateRenderedStyle(fontSize: value);
@@ -295,6 +323,9 @@ class _WorkbenchDisplaySettingsDialogState
                 const Text(
                   'Used by the RenderedView preview and SVG export when the DSL does not define a value.',
                 ),
+                const Text(
+                  'Sizes are physical millimeters; font size is points. Point diameter sizes round point shapes, while marker size sizes plus/cross point shapes.',
+                ),
                 TextFormField(
                   key: Key('display-renderedView-stroke-$resetGeneration'),
                   initialValue: settings.renderedStyle.stroke ?? '',
@@ -323,7 +354,31 @@ class _WorkbenchDisplaySettingsDialogState
                   'Stroke width',
                   'strokeWidth',
                   settings.renderedStyle.strokeWidth,
-                  'scene unit',
+                  'mm',
+                ),
+                _renderedNumberField(
+                  'Helper stroke',
+                  'helperStrokeWidth',
+                  settings.renderedStyle.helperStrokeWidth,
+                  'mm',
+                ),
+                _renderedNumberField(
+                  'Point diameter',
+                  'pointDiameter',
+                  settings.renderedStyle.pointDiameter,
+                  'mm',
+                ),
+                _renderedNumberField(
+                  'Arrowhead size',
+                  'arrowheadSize',
+                  settings.renderedStyle.arrowheadSize,
+                  'mm',
+                ),
+                _renderedNumberField(
+                  'Marker size',
+                  'markerSize',
+                  settings.renderedStyle.markerSize,
+                  'mm',
                 ),
                 TextFormField(
                   key: Key('display-renderedView-dash-$resetGeneration'),

@@ -48,6 +48,10 @@ class WorkbenchModeDisplaySettings {
     fill: renderedStyle.fill,
     opacity: renderedStyle.opacity,
     strokeWidth: renderedStyle.strokeWidth,
+    helperStrokeWidth: renderedStyle.helperStrokeWidth,
+    pointDiameter: renderedStyle.pointDiameter,
+    arrowheadSize: renderedStyle.arrowheadSize,
+    markerSize: renderedStyle.markerSize,
     dash: renderedStyle.dash,
     fontSize: renderedStyle.fontSize == null
         ? null
@@ -142,6 +146,10 @@ class WorkbenchModeDisplaySettings {
       'fill': renderedStyle.fill,
       'opacity': renderedStyle.opacity,
       'strokeWidth': renderedStyle.strokeWidth,
+      'helperStrokeWidth': renderedStyle.helperStrokeWidth,
+      'pointDiameter': renderedStyle.pointDiameter,
+      'arrowheadSize': renderedStyle.arrowheadSize,
+      'markerSize': renderedStyle.markerSize,
       'dash': renderedStyle.dash,
       'fontSize': renderedStyle.fontSize,
     },
@@ -163,6 +171,16 @@ class WorkbenchModeDisplaySettings {
       }
     }
     final rawStyle = value['renderedStyle'];
+    double? styleNumber(String key, {bool allowZero = false}) {
+      if (rawStyle is! Map) return null;
+      final raw = rawStyle[key];
+      if (raw is! num || !raw.isFinite) return null;
+      final parsed = raw.toDouble();
+      return allowZero
+          ? (parsed >= 0 && parsed <= 1 ? parsed : null)
+          : (parsed > 0 ? parsed : null);
+    }
+
     final renderedStyle = rawStyle is Map
         ? ExportStyle(
             stroke:
@@ -175,28 +193,16 @@ class WorkbenchModeDisplaySettings {
                     (rawStyle['fill'] as String).trim().isNotEmpty
                 ? (rawStyle['fill'] as String).trim()
                 : null,
-            opacity:
-                rawStyle['opacity'] is num &&
-                    (rawStyle['opacity'] as num).isFinite &&
-                    (rawStyle['opacity'] as num) >= 0 &&
-                    (rawStyle['opacity'] as num) <= 1
-                ? (rawStyle['opacity'] as num).toDouble()
-                : null,
-            strokeWidth:
-                rawStyle['strokeWidth'] is num &&
-                    (rawStyle['strokeWidth'] as num).isFinite &&
-                    (rawStyle['strokeWidth'] as num) > 0
-                ? (rawStyle['strokeWidth'] as num).toDouble()
-                : null,
+            opacity: styleNumber('opacity', allowZero: true),
+            strokeWidth: styleNumber('strokeWidth'),
+            helperStrokeWidth: styleNumber('helperStrokeWidth'),
+            pointDiameter: styleNumber('pointDiameter'),
+            arrowheadSize: styleNumber('arrowheadSize'),
+            markerSize: styleNumber('markerSize'),
             dash: rawStyle['dash'] is String
                 ? rawStyle['dash'] as String
                 : null,
-            fontSize:
-                rawStyle['fontSize'] is num &&
-                    (rawStyle['fontSize'] as num).isFinite &&
-                    (rawStyle['fontSize'] as num) > 0
-                ? (rawStyle['fontSize'] as num).toDouble()
-                : null,
+            fontSize: styleNumber('fontSize'),
           )
         : defaults.renderedStyle;
     double number(String key, double fallback, {bool allowZero = false}) {
