@@ -1036,6 +1036,15 @@ void main() {
 
       await tester.pumpWidget(const RelGeoCADApp(initialDsl: _sheetDsl));
       await tester.pumpAndSettle();
+      await tester.ensureVisible(
+        find.byKey(const Key('preview-mode-selector')),
+      );
+      await tester.tap(find.byKey(const Key('preview-mode-selector')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const Key('preview-mode-option-linework')).last,
+      );
+      await tester.pumpAndSettle();
 
       expect(_scenePainter(tester).sheetId, 'sheet_a4');
       expect(find.text('PHYSICAL PREVIEW · sheet_a4'), findsOneWidget);
@@ -1089,7 +1098,10 @@ void main() {
     await tester.ensureVisible(displaySettings);
     await tester.tap(displaySettings);
     await tester.pumpAndSettle();
-    await tester.enterText(find.byKey(const Key('display-pointSize')), '12');
+    await tester.enterText(
+      find.byKey(const Key('display-linework-pointSize')),
+      '12',
+    );
     await tester.pumpAndSettle();
     expect(_scenePainter(tester).request?.preview?.screenSpace.pointSize, 6);
     expect(_scenePainter(tester).request?.preview?.mode, RenderMode.linework);
@@ -1104,17 +1116,31 @@ void main() {
     await tester.pumpWidget(const RelGeoCADApp(initialDsl: _sheetDsl));
     await tester.pumpAndSettle();
 
-    expect(_scenePainter(tester).hiddenRoles.contains('guide'), isFalse);
+    expect(
+      _scenePainter(tester).request?.preview?.visibility.role('guide'),
+      isNull,
+    );
 
-    await tester.tap(find.byKey(const Key('role-toggle-guide')));
+    await tester.ensureVisible(
+      find.byKey(const Key('preview-display-settings')),
+    );
+    await tester.tap(find.byKey(const Key('preview-display-settings')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('display-renderedView-role-guide')));
     await tester.pumpAndSettle();
 
-    expect(_scenePainter(tester).hiddenRoles.contains('guide'), isTrue);
+    expect(
+      _scenePainter(tester).request?.preview?.visibility.role('guide'),
+      isTrue,
+    );
 
-    await tester.tap(find.byKey(const Key('role-toggle-guide')));
+    await tester.tap(find.byKey(const Key('display-renderedView-role-guide')));
     await tester.pumpAndSettle();
 
-    expect(_scenePainter(tester).hiddenRoles.contains('guide'), isFalse);
+    expect(
+      _scenePainter(tester).request?.preview?.visibility.role('guide'),
+      isFalse,
+    );
   });
 
   testWidgets(
@@ -1127,13 +1153,26 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(_scenePainter(tester).sheetId, 'sheet_a4');
-      expect(_scenePainter(tester).hiddenRoles.contains('guide'), isFalse);
+      expect(
+        _scenePainter(tester).request?.preview?.visibility.role('guide'),
+        isNull,
+      );
 
-      await tester.tap(find.byKey(const Key('role-toggle-guide')));
+      await tester.ensureVisible(
+        find.byKey(const Key('preview-display-settings')),
+      );
+      await tester.tap(find.byKey(const Key('preview-display-settings')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const Key('display-renderedView-role-guide')),
+      );
       await tester.pumpAndSettle();
 
       expect(_scenePainter(tester).sheetId, 'sheet_a4');
-      expect(_scenePainter(tester).hiddenRoles.contains('guide'), isTrue);
+      expect(
+        _scenePainter(tester).request?.preview?.visibility.role('guide'),
+        isTrue,
+      );
     },
   );
 
@@ -1147,25 +1186,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(_scenePainter(tester).visualProfile.id, 'cad');
-    expect(_scenePainter(tester).overlay.showLabels, isFalse);
-    expect(_scenePainter(tester).overlay.showBoundingBoxes, isFalse);
-    expect(_scenePainter(tester).hiddenRoles.contains('construction'), isTrue);
-    expect(_scenePainter(tester).hiddenRoles.contains('guide'), isFalse);
-    expect(
-      find.descendant(
-        of: find.byKey(const Key('overlay-status-badge')),
-        matching: find.text('Preset Active'),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(
-        of: find.byKey(const Key('role-status-badge')),
-        matching: find.text('Preset Active'),
-      ),
-      findsOneWidget,
-    );
 
+    await tester.ensureVisible(
+      find.byKey(const Key('workbench-profile-selector')),
+    );
     await tester.tap(find.byKey(const Key('workbench-profile-selector')));
     await tester.pumpAndSettle();
     await tester.tap(
@@ -1199,10 +1223,12 @@ void main() {
     );
     expect(_editorPanel(tester).visualProfile.id, 'blueprint');
     expect(_inspectorPanel(tester).visualProfile.id, 'blueprint');
-    expect(_scenePainter(tester).overlay.showLabels, isTrue);
-    expect(_scenePainter(tester).overlay.showBoundingBoxes, isTrue);
-    expect(_scenePainter(tester).hiddenRoles.contains('construction'), isFalse);
+    expect(_scenePainter(tester).overlay.showLabels, isFalse);
+    expect(_scenePainter(tester).overlay.showBoundingBoxes, isFalse);
 
+    await tester.ensureVisible(
+      find.byKey(const Key('workbench-profile-selector')),
+    );
     await tester.tap(find.byKey(const Key('workbench-profile-selector')));
     await tester.pumpAndSettle();
     await tester.tap(
@@ -1213,12 +1239,15 @@ void main() {
 
     expect(_scenePainter(tester).visualProfile.id, 'paper');
     expect(_scenePainter(tester).hiddenRoles.contains('construction'), isTrue);
-    expect(_scenePainter(tester).hiddenRoles.contains('guide'), isTrue);
+    expect(
+      _scenePainter(tester).request?.preview?.visibility.role('guide'),
+      isNull,
+    );
     expect(_scenePainter(tester).hiddenRoles.contains('hidden'), isTrue);
   });
 
   testWidgets(
-    'manual overlay override survives profile switch until overlay sync is re-enabled',
+    'role visibility settings are independent for each preview mode',
     (WidgetTester tester) async {
       tester.view.physicalSize = const Size(1920, 1080);
       tester.view.devicePixelRatio = 1.0;
@@ -1226,136 +1255,56 @@ void main() {
       await tester.pumpWidget(const RelGeoCADApp(initialDsl: _sheetDsl));
       await tester.pumpAndSettle();
 
-      expect(_scenePainter(tester).overlay.showLabels, isFalse);
-      await tester.tap(find.text('Labels'));
-      await tester.pumpAndSettle();
-
-      expect(_scenePainter(tester).overlay.showLabels, isTrue);
-      expect(_scenePainter(tester).hiddenRoles.contains('guide'), isFalse);
-      expect(
-        find.descendant(
-          of: find.byKey(const Key('overlay-status-badge')),
-          matching: find.text('Locally Overridden'),
-        ),
-        findsOneWidget,
+      await tester.ensureVisible(
+        find.byKey(const Key('preview-mode-selector')),
       );
-
-      await tester.tap(find.byKey(const Key('workbench-profile-selector')));
+      await tester.tap(find.byKey(const Key('preview-mode-selector')));
       await tester.pumpAndSettle();
       await tester.tap(
-        find.byKey(const Key('workbench-profile-option-paper')).last,
-        warnIfMissed: false,
+        find.byKey(const Key('preview-mode-option-linework')).last,
       );
       await tester.pumpAndSettle();
-
-      expect(_scenePainter(tester).visualProfile.id, 'paper');
-      expect(_scenePainter(tester).overlay.showLabels, isTrue);
-      expect(_scenePainter(tester).hiddenRoles.contains('guide'), isTrue);
-
-      await tester.tap(find.byKey(const Key('overlay-sync-toggle')));
+      await tester.ensureVisible(
+        find.byKey(const Key('preview-display-settings')),
+      );
+      await tester.tap(find.byKey(const Key('preview-display-settings')));
       await tester.pumpAndSettle();
-
-      expect(_scenePainter(tester).overlay.showLabels, isFalse);
-      expect(_scenePainter(tester).hiddenRoles.contains('guide'), isTrue);
+      await tester.tap(find.byKey(const Key('display-linework-role-guide')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+      expect(_scenePainter(tester).request?.preview?.mode, RenderMode.linework);
       expect(
-        find.descendant(
-          of: find.byKey(const Key('overlay-status-badge')),
-          matching: find.text('Preset Active'),
-        ),
-        findsOneWidget,
-      );
-    },
-  );
-
-  testWidgets(
-    'manual role filter override survives profile switch until role sync is re-enabled',
-    (WidgetTester tester) async {
-      tester.view.physicalSize = const Size(1920, 1080);
-      tester.view.devicePixelRatio = 1.0;
-
-      await tester.pumpWidget(const RelGeoCADApp(initialDsl: _sheetDsl));
-      await tester.pumpAndSettle();
-
-      expect(_scenePainter(tester).hiddenRoles.contains('guide'), isFalse);
-      expect(_scenePainter(tester).overlay.showLabels, isFalse);
-
-      await tester.tap(find.byKey(const Key('role-toggle-guide')));
-      await tester.pumpAndSettle();
-
-      expect(_scenePainter(tester).hiddenRoles.contains('guide'), isTrue);
-      expect(_scenePainter(tester).overlay.showLabels, isFalse);
-      expect(
-        find.descendant(
-          of: find.byKey(const Key('role-status-badge')),
-          matching: find.text('Locally Overridden'),
-        ),
-        findsOneWidget,
-      );
-
-      await tester.tap(find.byKey(const Key('workbench-profile-selector')));
-      await tester.pumpAndSettle();
-      await tester.tap(
-        find.byKey(const Key('workbench-profile-option-blueprint')).last,
-      );
-      await tester.pumpAndSettle();
-
-      expect(_scenePainter(tester).visualProfile.id, 'blueprint');
-      expect(_scenePainter(tester).hiddenRoles.contains('guide'), isTrue);
-      expect(_scenePainter(tester).overlay.showLabels, isTrue);
-
-      await tester.tap(find.byKey(const Key('role-filter-sync-toggle')));
-      await tester.pumpAndSettle();
-
-      expect(
-        _scenePainter(tester).hiddenRoles.contains('construction'),
+        _scenePainter(tester).request?.preview?.visibility.role('guide'),
         isFalse,
       );
-      expect(_scenePainter(tester).hiddenRoles.contains('guide'), isFalse);
-      expect(_scenePainter(tester).overlay.showLabels, isTrue);
-      expect(
-        find.descendant(
-          of: find.byKey(const Key('role-status-badge')),
-          matching: find.text('Preset Active'),
-        ),
-        findsOneWidget,
+
+      await tester.ensureVisible(
+        find.byKey(const Key('preview-mode-selector')),
       );
-    },
-  );
-
-  testWidgets(
-    're-enabling both sync channels restores both overlay and role presets',
-    (WidgetTester tester) async {
-      tester.view.physicalSize = const Size(1920, 1080);
-      tester.view.devicePixelRatio = 1.0;
-
-      await tester.pumpWidget(const RelGeoCADApp(initialDsl: _sheetDsl));
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.byKey(const Key('role-toggle-guide')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Labels'));
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.byKey(const Key('workbench-profile-selector')));
+      await tester.tap(find.byKey(const Key('preview-mode-selector')));
       await tester.pumpAndSettle();
       await tester.tap(
-        find.byKey(const Key('workbench-profile-option-paper')).last,
-        warnIfMissed: false,
+        find.byKey(const Key('preview-mode-option-shadedView')).last,
       );
       await tester.pumpAndSettle();
-
-      await tester.tap(find.byKey(const Key('overlay-sync-toggle')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('role-filter-sync-toggle')));
-      await tester.pumpAndSettle();
-
-      expect(_scenePainter(tester).overlay.showLabels, isFalse);
       expect(
-        _scenePainter(tester).hiddenRoles.contains('construction'),
+        _scenePainter(tester).request?.preview?.mode,
+        RenderMode.shadedView,
+      );
+      expect(
+        _scenePainter(tester).request?.preview?.visibility.role('guide'),
         isTrue,
       );
-      expect(_scenePainter(tester).hiddenRoles.contains('guide'), isTrue);
-      expect(_scenePainter(tester).hiddenRoles.contains('hidden'), isTrue);
+      await tester.ensureVisible(
+        find.byKey(const Key('preview-display-settings')),
+      );
+      await tester.tap(find.byKey(const Key('preview-display-settings')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('display-shadedView-role-guide')),
+        findsOneWidget,
+      );
     },
   );
 
@@ -1368,6 +1317,9 @@ void main() {
     await tester.pumpWidget(const RelGeoCADApp(initialDsl: _sheetDsl));
     await tester.pumpAndSettle();
 
+    await tester.ensureVisible(
+      find.byKey(const Key('workbench-profile-selector')),
+    );
     await tester.tap(find.byKey(const Key('workbench-profile-selector')));
     await tester.pumpAndSettle();
     await tester.tap(
@@ -1375,14 +1327,31 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(const Key('role-toggle-guide')));
+    await tester.ensureVisible(find.byKey(const Key('preview-mode-selector')));
+    await tester.tap(find.byKey(const Key('preview-mode-selector')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('BBox'));
+    await tester.tap(
+      find.byKey(const Key('preview-mode-option-linework')).last,
+    );
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(
+      find.byKey(const Key('preview-display-settings')),
+    );
+    await tester.tap(find.byKey(const Key('preview-display-settings')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('display-linework-role-guide')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('display-linework-labels')));
     await tester.pumpAndSettle();
 
     expect(_scenePainter(tester).visualProfile.id, 'blueprint');
-    expect(_scenePainter(tester).overlay.showBoundingBoxes, isFalse);
-    expect(_scenePainter(tester).hiddenRoles.contains('guide'), isTrue);
+    expect(_scenePainter(tester).overlay.showLabels, isTrue);
+    expect(
+      _scenePainter(tester).request?.preview?.visibility.role('guide'),
+      isFalse,
+    );
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
@@ -1393,22 +1362,17 @@ void main() {
     expect(_scenePainter(tester).visualProfile.id, 'blueprint');
     expect(_editorPanel(tester).visualProfile.id, 'blueprint');
     expect(_inspectorPanel(tester).visualProfile.id, 'blueprint');
-    expect(_scenePainter(tester).overlay.showBoundingBoxes, isFalse);
-    expect(_scenePainter(tester).overlay.showLabels, isTrue);
-    expect(_scenePainter(tester).hiddenRoles.contains('guide'), isTrue);
-    expect(
-      find.descendant(
-        of: find.byKey(const Key('overlay-status-badge')),
-        matching: find.text('Locally Overridden'),
-      ),
-      findsOneWidget,
+    await tester.ensureVisible(find.byKey(const Key('preview-mode-selector')));
+    await tester.tap(find.byKey(const Key('preview-mode-selector')));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const Key('preview-mode-option-linework')).last,
     );
+    await tester.pumpAndSettle();
+    expect(_scenePainter(tester).overlay.showLabels, isTrue);
     expect(
-      find.descendant(
-        of: find.byKey(const Key('role-status-badge')),
-        matching: find.text('Locally Overridden'),
-      ),
-      findsOneWidget,
+      _scenePainter(tester).request?.preview?.visibility.role('guide'),
+      isFalse,
     );
   });
 
@@ -1421,15 +1385,14 @@ void main() {
       await tester.pumpWidget(const RelGeoCADApp(initialDsl: _sheetDsl));
       await tester.pumpAndSettle();
 
+      await tester.ensureVisible(
+        find.byKey(const Key('workbench-profile-selector')),
+      );
       await tester.tap(find.byKey(const Key('workbench-profile-selector')));
       await tester.pumpAndSettle();
       await tester.tap(
         find.byKey(const Key('workbench-profile-option-blueprint')).last,
       );
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('role-toggle-guide')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('BBox'));
       await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(const Key('close-preview-panel')));
@@ -1444,27 +1407,6 @@ void main() {
       expect(_scenePainter(tester).visualProfile.id, 'cad');
       expect(_editorPanel(tester).visualProfile.id, 'cad');
       expect(_inspectorPanel(tester).visualProfile.id, 'cad');
-      expect(_scenePainter(tester).overlay.showLabels, isFalse);
-      expect(_scenePainter(tester).overlay.showBoundingBoxes, isFalse);
-      expect(
-        _scenePainter(tester).hiddenRoles.contains('construction'),
-        isTrue,
-      );
-      expect(_scenePainter(tester).hiddenRoles.contains('guide'), isFalse);
-      expect(
-        find.descendant(
-          of: find.byKey(const Key('overlay-status-badge')),
-          matching: find.text('Preset Active'),
-        ),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(
-          of: find.byKey(const Key('role-status-badge')),
-          matching: find.text('Preset Active'),
-        ),
-        findsOneWidget,
-      );
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();
@@ -1472,12 +1414,6 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(_scenePainter(tester).visualProfile.id, 'cad');
-      expect(_scenePainter(tester).overlay.showLabels, isFalse);
-      expect(
-        _scenePainter(tester).hiddenRoles.contains('construction'),
-        isTrue,
-      );
-      expect(_scenePainter(tester).hiddenRoles.contains('guide'), isFalse);
     },
   );
 
