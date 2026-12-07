@@ -64,7 +64,7 @@ class _WorkbenchDisplaySettingsDialogState
     update(switch (key) {
       'geometryStrokeWidth' => settings.copyWith(geometryStrokeWidth: value),
       'helperStrokeWidth' => settings.copyWith(helperStrokeWidth: value),
-      'pointDiameter' => settings.copyWith(pointDiameter: value),
+      'pointSize' => settings.copyWith(pointSize: value),
       'arrowheadSize' => settings.copyWith(arrowheadSize: value),
       'markerSize' => settings.copyWith(markerSize: value),
       'nonObjectTextSize' => settings.copyWith(nonObjectTextSize: value),
@@ -80,7 +80,7 @@ class _WorkbenchDisplaySettingsDialogState
     double? opacity,
     double? strokeWidth,
     double? helperStrokeWidth,
-    double? pointDiameter,
+    double? pointSize,
     double? arrowheadSize,
     double? markerSize,
     double? fontSize,
@@ -99,9 +99,9 @@ class _WorkbenchDisplaySettingsDialogState
           helperStrokeWidth: clear == 'helperStrokeWidth'
               ? null
               : helperStrokeWidth ?? current.helperStrokeWidth,
-          pointDiameter: clear == 'pointDiameter'
+          pointSize: clear == 'pointSize'
               ? null
-              : pointDiameter ?? current.pointDiameter,
+              : pointSize ?? current.pointSize,
           arrowheadSize: clear == 'arrowheadSize'
               ? null
               : arrowheadSize ?? current.arrowheadSize,
@@ -132,8 +132,8 @@ class _WorkbenchDisplaySettingsDialogState
       case 'helperStrokeWidth':
         if (value > 0) updateRenderedStyle(helperStrokeWidth: value);
         break;
-      case 'pointDiameter':
-        if (value > 0) updateRenderedStyle(pointDiameter: value);
+      case 'pointSize':
+        if (value > 0) updateRenderedStyle(pointSize: value);
         break;
       case 'arrowheadSize':
         if (value > 0) updateRenderedStyle(arrowheadSize: value);
@@ -183,8 +183,9 @@ class _WorkbenchDisplaySettingsDialogState
                 ],
                 selected: {selectedMode},
                 onSelectionChanged: (value) {
-                  if (value.isNotEmpty)
+                  if (value.isNotEmpty) {
                     setState(() => selectedMode = value.first);
+                  }
                 },
               ),
               const SizedBox(height: 12),
@@ -283,9 +284,9 @@ class _WorkbenchDisplaySettingsDialogState
                   'px',
                 ),
                 _numberField(
-                  'Point diameter',
-                  'pointDiameter',
-                  settings.pointDiameter,
+                  'Point size',
+                  'pointSize',
+                  settings.pointSize,
                   'px',
                 ),
                 _numberField(
@@ -320,12 +321,6 @@ class _WorkbenchDisplaySettingsDialogState
               if (selectedMode == RenderMode.renderedView) ...[
                 const Divider(),
                 _sectionTitle('RenderedView style'),
-                const Text(
-                  'Used by the RenderedView preview and SVG export when the DSL does not define a value.',
-                ),
-                const Text(
-                  'Sizes are physical millimeters; font size is points. Point diameter sizes round point shapes, while marker size sizes plus/cross point shapes.',
-                ),
                 TextFormField(
                   key: Key('display-renderedView-stroke-$resetGeneration'),
                   initialValue: settings.renderedStyle.stroke ?? '',
@@ -363,9 +358,9 @@ class _WorkbenchDisplaySettingsDialogState
                   'mm',
                 ),
                 _renderedNumberField(
-                  'Point diameter',
-                  'pointDiameter',
-                  settings.renderedStyle.pointDiameter,
+                  'Point size',
+                  'pointSize',
+                  settings.renderedStyle.pointSize,
                   'mm',
                 ),
                 _renderedNumberField(

@@ -1089,10 +1089,7 @@ void main() {
     await tester.ensureVisible(displaySettings);
     await tester.tap(displaySettings);
     await tester.pumpAndSettle();
-    await tester.enterText(
-      find.byKey(const Key('display-pointDiameter')),
-      '12',
-    );
+    await tester.enterText(find.byKey(const Key('display-pointSize')), '12');
     await tester.pumpAndSettle();
     expect(_scenePainter(tester).request?.preview?.screenSpace.pointSize, 6);
     expect(_scenePainter(tester).request?.preview?.mode, RenderMode.linework);

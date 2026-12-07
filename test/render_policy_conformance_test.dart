@@ -1,8 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:relgeo_flutter/relgeo_flutter.dart';
 
-ResolvedScene _scene({double scaleFactor = 1}) => ResolvedScene(
-  unit: LengthUnit.mm,
+ResolvedScene _scene({
+  double scaleFactor = 1,
+  LengthUnit unit = LengthUnit.mm,
+}) => ResolvedScene(
+  unit: unit,
   scale: scaleFactor == 1 ? '1:1' : '1:4',
   scaleFactor: scaleFactor,
   objects: {
@@ -39,6 +42,21 @@ ResolvedScene _scene({double scaleFactor = 1}) => ResolvedScene(
 );
 
 void main() {
+  test('RenderedView preview stroke widths stay in scene units', () {
+    final cmScene = _scene(unit: LengthUnit.cm);
+    final policy = RenderPolicyResolver.resolve(
+      cmScene,
+      request: const RenderRequest(
+        mode: RenderMode.renderedView,
+        preview: PreviewConfig(renderedStyle: ExportStyle(strokeWidth: 1)),
+      ),
+    );
+
+    final meta = policy.resolveMeta(Meta(role: 'final'), cmScene);
+    expect(meta.strokeWidth, closeTo(0.1, 1e-9));
+    expect(meta.extra['renderedStrokeWidthPx'], isNull);
+  });
+
   test('policy exposes the shared mode, target, and screen-space contract', () {
     final policy = RenderPolicyResolver.resolve(
       _scene(),
@@ -115,43 +133,107 @@ void main() {
     },
   );
 
-  test('work modes use theme ink only for unspecified colors and preserve no fill', () {
-    final linework = RenderPolicyResolver.resolve(
-      _scene(),
-      request: const RenderRequest(
-        preview: PreviewConfig(
-          mode: RenderMode.linework,
-          lineworkColor: '#00aa88',
-          lineworkFillOpacity: 0.5,
+  test(
+    'RenderedView Point size is shape agnostic and Marker size stays separate',
+    () {
+      final policy = RenderPolicyResolver.resolve(
+        _scene(),
+        request: const RenderRequest(
+          mode: RenderMode.renderedView,
+          preview: PreviewConfig(
+            renderedStyle: ExportStyle(
+              pointSize: 4,
+              markerSize: 6,
+              arrowheadSize: 12,
+            ),
+          ),
         ),
-      ),
-    );
-    final shaded = RenderPolicyResolver.resolve(
-      _scene(),
-      request: const RenderRequest(
-        preview: PreviewConfig(
-          mode: RenderMode.shadedView,
-          lineworkColor: '#00aa88',
-        ),
-      ),
-    );
+      );
 
-    expect(linework.resolveMeta(Meta(), _scene()).stroke, '#00aa88');
-    expect(linework.resolveMeta(Meta(), _scene()).fill, isNull);
-    expect(
-      linework.resolveMeta(Meta(fill: '#ff0000'), _scene()).fill,
-      '#00aa88',
-    );
-    expect(
-      shaded.resolveMeta(Meta(), _scene()).stroke,
-      '#00aa88',
-    );
-    expect(
-      shaded.resolveMeta(Meta(stroke: '#112233'), _scene()).stroke,
-      '#112233',
-    );
-    expect(shaded.resolveMeta(Meta(stroke: 'none'), _scene()).stroke, 'none');
-  });
+      for (final shape in [
+        'dot',
+        'circle',
+        'square',
+        'diamond',
+        'plus',
+        'cross',
+      ]) {
+        expect(
+          policy.pointSizeFor(Meta.fromJson({'pointShape': shape}), _scene()),
+          2,
+          reason: 'Point size must match for $shape',
+        );
+      }
+
+      final annotationMeta = policy.resolveMeta(
+        Meta(role: 'annotation'),
+        _scene(),
+      );
+      expect(annotationMeta.extra['markerSize'], 6);
+      expect(annotationMeta.extra['arrowSize'], 12);
+      expect(annotationMeta.extra['screenSpaceMarker'], isNull);
+    },
+  );
+
+  test(
+    'work-view Marker size configures annotation origin markers in screen space',
+    () {
+      final policy = RenderPolicyResolver.resolve(
+        _scene(),
+        request: const RenderRequest(
+          preview: PreviewConfig(
+            mode: RenderMode.linework,
+            screenSpace: ScreenSpaceConfig(markerSize: 10),
+          ),
+        ),
+      );
+
+      final annotationMeta = policy.resolveMeta(
+        Meta(role: 'annotation'),
+        _scene(),
+      );
+      expect(annotationMeta.extra['markerSize'], 10);
+      expect(annotationMeta.extra['screenSpaceMarker'], isTrue);
+    },
+  );
+
+  test(
+    'work modes use theme ink only for unspecified colors and preserve no fill',
+    () {
+      final linework = RenderPolicyResolver.resolve(
+        _scene(),
+        request: const RenderRequest(
+          preview: PreviewConfig(
+            mode: RenderMode.linework,
+            lineworkColor: '#00aa88',
+            lineworkFillOpacity: 0.5,
+          ),
+        ),
+      );
+      final shaded = RenderPolicyResolver.resolve(
+        _scene(),
+        request: const RenderRequest(
+          preview: PreviewConfig(
+            mode: RenderMode.shadedView,
+            lineworkColor: '#00aa88',
+          ),
+        ),
+      );
+
+      expect(linework.resolveMeta(Meta(), _scene()).stroke, '#00aa88');
+      expect(linework.resolveMeta(Meta(), _scene()).fill, isNull);
+      expect(
+        linework.resolveMeta(Meta(fill: '#ff0000'), _scene()).fill,
+        '#00aa88',
+      );
+      expect(shaded.resolveMeta(Meta(), _scene()).stroke, '#00aa88');
+      expect(
+        shaded.resolveMeta(Meta(stroke: '#112233'), _scene()).stroke,
+        '#112233',
+      );
+      expect(shaded.resolveMeta(Meta(stroke: 'none'), _scene()).stroke, 'none');
+    },
+  );
 
   test('unsupported export format is rejected before renderer output', () {
     expect(

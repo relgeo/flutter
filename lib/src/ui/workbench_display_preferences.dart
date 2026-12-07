@@ -7,11 +7,21 @@ import 'render_policy.dart';
 
 @immutable
 class WorkbenchModeDisplaySettings {
+  static const ExportStyle _defaultRenderedStyle = ExportStyle(
+    opacity: 1,
+    strokeWidth: 0.529,
+    helperStrokeWidth: 0.265,
+    pointSize: 2.117,
+    arrowheadSize: 2.117,
+    markerSize: 1.588,
+    fontSize: 8,
+  );
+
   const WorkbenchModeDisplaySettings({
     this.screenSpacePolicy = ScreenSpacePolicy.staticSize,
     this.geometryStrokeWidth = 2,
     this.helperStrokeWidth = 1,
-    this.pointDiameter = 8,
+    this.pointSize = 8,
     this.arrowheadSize = 8,
     this.markerSize = 6,
     this.nonObjectTextSize = 8,
@@ -23,13 +33,13 @@ class WorkbenchModeDisplaySettings {
     this.roles = const {},
     this.showDimensions = true,
     this.showAnnotations = true,
-    this.renderedStyle = const ExportStyle(),
+    this.renderedStyle = _defaultRenderedStyle,
   });
 
   final ScreenSpacePolicy screenSpacePolicy;
   final double geometryStrokeWidth;
   final double helperStrokeWidth;
-  final double pointDiameter;
+  final double pointSize;
   final double arrowheadSize;
   final double markerSize;
   final double nonObjectTextSize;
@@ -49,7 +59,7 @@ class WorkbenchModeDisplaySettings {
     opacity: renderedStyle.opacity,
     strokeWidth: renderedStyle.strokeWidth,
     helperStrokeWidth: renderedStyle.helperStrokeWidth,
-    pointDiameter: renderedStyle.pointDiameter,
+    pointSize: renderedStyle.pointSize,
     arrowheadSize: renderedStyle.arrowheadSize,
     markerSize: renderedStyle.markerSize,
     dash: renderedStyle.dash,
@@ -59,6 +69,7 @@ class WorkbenchModeDisplaySettings {
   );
 
   static const workModeDefaults = WorkbenchModeDisplaySettings(
+    renderedStyle: ExportStyle(),
     roles: {
       'point': true,
       'final': true,
@@ -81,7 +92,7 @@ class WorkbenchModeDisplaySettings {
     policy: screenSpacePolicy,
     strokeWidth: geometryStrokeWidth,
     helperStrokeWidth: helperStrokeWidth,
-    pointSize: pointDiameter / 2,
+    pointSize: pointSize / 2,
     arrowheadSize: arrowheadSize,
     markerSize: markerSize,
     // Display settings store typography in points; renderer policy consumes
@@ -93,7 +104,7 @@ class WorkbenchModeDisplaySettings {
     ScreenSpacePolicy? screenSpacePolicy,
     double? geometryStrokeWidth,
     double? helperStrokeWidth,
-    double? pointDiameter,
+    double? pointSize,
     double? arrowheadSize,
     double? markerSize,
     double? nonObjectTextSize,
@@ -110,7 +121,7 @@ class WorkbenchModeDisplaySettings {
     screenSpacePolicy: screenSpacePolicy ?? this.screenSpacePolicy,
     geometryStrokeWidth: geometryStrokeWidth ?? this.geometryStrokeWidth,
     helperStrokeWidth: helperStrokeWidth ?? this.helperStrokeWidth,
-    pointDiameter: pointDiameter ?? this.pointDiameter,
+    pointSize: pointSize ?? this.pointSize,
     arrowheadSize: arrowheadSize ?? this.arrowheadSize,
     markerSize: markerSize ?? this.markerSize,
     nonObjectTextSize: nonObjectTextSize ?? this.nonObjectTextSize,
@@ -129,7 +140,7 @@ class WorkbenchModeDisplaySettings {
     'screenSpacePolicy': screenSpacePolicy.name,
     'geometryStrokeWidth': geometryStrokeWidth,
     'helperStrokeWidth': helperStrokeWidth,
-    'pointDiameter': pointDiameter,
+    'pointSize': pointSize,
     'arrowheadSize': arrowheadSize,
     'markerSize': markerSize,
     'nonObjectTextSize': nonObjectTextSize,
@@ -147,7 +158,7 @@ class WorkbenchModeDisplaySettings {
       'opacity': renderedStyle.opacity,
       'strokeWidth': renderedStyle.strokeWidth,
       'helperStrokeWidth': renderedStyle.helperStrokeWidth,
-      'pointDiameter': renderedStyle.pointDiameter,
+      'pointSize': renderedStyle.pointSize,
       'arrowheadSize': renderedStyle.arrowheadSize,
       'markerSize': renderedStyle.markerSize,
       'dash': renderedStyle.dash,
@@ -171,14 +182,19 @@ class WorkbenchModeDisplaySettings {
       }
     }
     final rawStyle = value['renderedStyle'];
-    double? styleNumber(String key, {bool allowZero = false}) {
-      if (rawStyle is! Map) return null;
+    double? styleNumber(
+      String key, {
+      required double? fallback,
+      bool allowZero = false,
+    }) {
+      if (rawStyle is! Map || !rawStyle.containsKey(key)) return fallback;
       final raw = rawStyle[key];
-      if (raw is! num || !raw.isFinite) return null;
+      if (raw == null) return fallback;
+      if (raw is! num || !raw.isFinite) return fallback;
       final parsed = raw.toDouble();
       return allowZero
-          ? (parsed >= 0 && parsed <= 1 ? parsed : null)
-          : (parsed > 0 ? parsed : null);
+          ? (parsed >= 0 && parsed <= 1 ? parsed : fallback)
+          : (parsed > 0 ? parsed : fallback);
     }
 
     final renderedStyle = rawStyle is Map
@@ -193,16 +209,38 @@ class WorkbenchModeDisplaySettings {
                     (rawStyle['fill'] as String).trim().isNotEmpty
                 ? (rawStyle['fill'] as String).trim()
                 : null,
-            opacity: styleNumber('opacity', allowZero: true),
-            strokeWidth: styleNumber('strokeWidth'),
-            helperStrokeWidth: styleNumber('helperStrokeWidth'),
-            pointDiameter: styleNumber('pointDiameter'),
-            arrowheadSize: styleNumber('arrowheadSize'),
-            markerSize: styleNumber('markerSize'),
+            opacity: styleNumber(
+              'opacity',
+              fallback: defaults.renderedStyle.opacity,
+              allowZero: true,
+            ),
+            strokeWidth: styleNumber(
+              'strokeWidth',
+              fallback: defaults.renderedStyle.strokeWidth,
+            ),
+            helperStrokeWidth: styleNumber(
+              'helperStrokeWidth',
+              fallback: defaults.renderedStyle.helperStrokeWidth,
+            ),
+            pointSize: styleNumber(
+              'pointSize',
+              fallback: defaults.renderedStyle.pointSize,
+            ),
+            arrowheadSize: styleNumber(
+              'arrowheadSize',
+              fallback: defaults.renderedStyle.arrowheadSize,
+            ),
+            markerSize: styleNumber(
+              'markerSize',
+              fallback: defaults.renderedStyle.markerSize,
+            ),
             dash: rawStyle['dash'] is String
                 ? rawStyle['dash'] as String
                 : null,
-            fontSize: styleNumber('fontSize'),
+            fontSize: styleNumber(
+              'fontSize',
+              fallback: defaults.renderedStyle.fontSize,
+            ),
           )
         : defaults.renderedStyle;
     double number(String key, double fallback, {bool allowZero = false}) {
@@ -227,7 +265,7 @@ class WorkbenchModeDisplaySettings {
         'helperStrokeWidth',
         defaults.helperStrokeWidth,
       ),
-      pointDiameter: number('pointDiameter', defaults.pointDiameter),
+      pointSize: number('pointSize', defaults.pointSize),
       arrowheadSize: number('arrowheadSize', defaults.arrowheadSize),
       markerSize: number('markerSize', defaults.markerSize),
       nonObjectTextSize: number(

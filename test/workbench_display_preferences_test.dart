@@ -11,7 +11,7 @@ void main() {
   test('mode display preferences persist independently', () async {
     const defaults = WorkbenchDisplayPreferences();
     final customLinework = defaults.modes[RenderMode.linework]!.copyWith(
-      pointDiameter: 12,
+      pointSize: 12,
       showGrid: false,
       roles: const {'point': true, 'construction': false},
     );
@@ -23,9 +23,9 @@ void main() {
     final loaded = await WorkbenchDisplayPreferencesStore.load();
 
     expect(loaded.mode, RenderMode.shadedView);
-    expect(loaded.active.pointDiameter, 8);
+    expect(loaded.active.pointSize, 8);
     expect(loaded.active.showGrid, isTrue);
-    expect(loaded.modes[RenderMode.linework]!.pointDiameter, 12);
+    expect(loaded.modes[RenderMode.linework]!.pointSize, 12);
     expect(loaded.modes[RenderMode.linework]!.showGrid, isFalse);
     expect(loaded.modes[RenderMode.linework]!.screenSpace.pointSize, 6);
   });
@@ -35,7 +35,7 @@ void main() {
       'mode': 'linework',
       'modes': {
         'linework': {
-          'pointDiameter': -2,
+          'pointSize': -2,
           'geometryStrokeWidth': double.nan,
           'lineworkFillOpacity': 2,
           'roles': {'point': true, 'bad': 'value'},
@@ -43,10 +43,41 @@ void main() {
       },
     });
 
-    expect(decoded.active.pointDiameter, 8);
+    expect(decoded.active.pointSize, 8);
     expect(decoded.active.geometryStrokeWidth, 2);
     expect(decoded.active.lineworkFillOpacity, 0.5);
     expect(decoded.active.roles['point'], isTrue);
     expect(decoded.active.roles.containsKey('bad'), isFalse);
   });
+
+  test(
+    'RenderedView defaults are populated, physical, and passed to renderer',
+    () {
+      final defaults = WorkbenchModeDisplaySettings.defaultsFor(
+        RenderMode.renderedView,
+      );
+      final style = defaults.renderedStyle;
+
+      expect(style.opacity, 1);
+      expect(style.strokeWidth, 0.529);
+      expect(style.helperStrokeWidth, 0.265);
+      expect(style.pointSize, 2.117);
+      expect(style.arrowheadSize, 2.117);
+      expect(style.markerSize, 1.588);
+      expect(style.fontSize, 8);
+      expect(
+        defaults.resolvedRenderedStyle.fontSize,
+        closeTo(8 * 96 / 72, 1e-9),
+      );
+
+      final reloaded = WorkbenchDisplayPreferences.fromJson({
+        'mode': 'renderedView',
+        'modes': {
+          'renderedView': {'renderedStyle': <String, Object?>{}},
+        },
+      });
+      expect(reloaded.active.renderedStyle.strokeWidth, 0.529);
+      expect(reloaded.active.renderedStyle.markerSize, 1.588);
+    },
+  );
 }
