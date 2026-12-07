@@ -30,6 +30,22 @@ String _metadataAttributes(ResolvedObject obj, Meta meta) {
 }
 
 class SvgExporter {
+  static String _formatSvgNumber(double value) {
+    if (value == value.roundToDouble()) return value.toInt().toString();
+    return value.toString();
+  }
+
+  static String _accessibleMetadataMarkup(Map<String, String> metadata) {
+    final title = metadata['title']?.trim();
+    final description = metadata['description']?.trim();
+    return [
+      if (title != null && title.isNotEmpty)
+        '<title>${_escapeXml(title)}</title>',
+      if (description != null && description.isNotEmpty)
+        '<desc>${_escapeXml(description)}</desc>',
+    ].join('\n  ');
+  }
+
   static double _physicalPresentationalScale({
     bool physicalPreview = false,
     double? viewScale,
@@ -91,6 +107,9 @@ class SvgExporter {
       ),
     );
     final fontSize = RenderTypography.textFontSize(meta) / presentationalScale;
+    final fontSizeUnit = meta.extra['renderedStyleFontSize'] == true
+        ? 'px'
+        : '';
     final fontFamily = RenderTypography.fontFamily(meta);
     final lines = content.split('\n');
     final rawLineHeight = meta.extra['lineHeight'];
@@ -100,13 +119,13 @@ class SvgExporter {
 
     if (lines.length <= 1) {
       out.writeln(
-        '$indent<text $attrs x="$x" y="$y" dominant-baseline="hanging" font-family="$fontFamily" font-size="$fontSize" fill="$fill">${_escapeXml(content)}</text>',
+        '$indent<text $attrs x="$x" y="$y" dominant-baseline="hanging" font-family="$fontFamily" font-size="$fontSize$fontSizeUnit" fill="$fill">${_escapeXml(content)}</text>',
       );
       return;
     }
 
     out.writeln(
-      '$indent<text $attrs x="$x" y="$y" dominant-baseline="hanging" font-family="$fontFamily" font-size="$fontSize" fill="$fill">',
+      '$indent<text $attrs x="$x" y="$y" dominant-baseline="hanging" font-family="$fontFamily" font-size="$fontSize$fontSizeUnit" fill="$fill">',
     );
     for (var i = 0; i < lines.length; i++) {
       out.writeln(
@@ -205,19 +224,25 @@ class SvgExporter {
     final attrs = _metadataAttributes(annotation, meta);
     final lines = text.split('\n');
     final vectorEffect = _vectorEffectAttr(meta);
+    final markerDiameter = (meta.extra['markerSize'] as num?)?.toDouble() ?? 4;
     double textX;
     double textY;
 
     if (leader != null) {
+      final hasConfiguredArrowSize = meta.extra['arrowSize'] != null;
+      final configuredArrowLength = hasConfiguredArrowSize
+          ? RenderTypography.arrowSize(meta, scene)
+          : RenderPresentational.annotationArrowLength;
+      final configuredArrowWidth = hasConfiguredArrowSize
+          ? configuredArrowLength / 3
+          : RenderPresentational.annotationArrowWidth;
       final layout = RenderPresentational.annotationLeaderLayout(
         from: leader.fromPoint,
         to: leader.toPoint,
         text: text,
         fontSize: fontSize,
-        arrowLength:
-            RenderPresentational.annotationArrowLength / presentationalScale,
-        arrowWidth:
-            RenderPresentational.annotationArrowWidth / presentationalScale,
+        arrowLength: configuredArrowLength / presentationalScale,
+        arrowWidth: configuredArrowWidth / presentationalScale,
         gap: RenderPresentational.annotationGap / presentationalScale,
       );
 
@@ -225,7 +250,7 @@ class SvgExporter {
         '$indent<line x1="${layout.from.x}" y1="${layout.from.y}" x2="${layout.to.x}" y2="${layout.to.y}" stroke="$strokeHex" stroke-width="$strokeWidth"$vectorEffect />',
       );
       out.writeln(
-        '$indent<circle cx="${layout.from.x}" cy="${layout.from.y}" r="${(2 / presentationalScale).toStringAsFixed(1)}" fill="$strokeHex" stroke="none" />',
+        '$indent<circle cx="${layout.from.x}" cy="${layout.from.y}" r="${(markerDiameter / 2 / presentationalScale).toStringAsFixed(1)}" fill="$strokeHex" stroke="none" />',
       );
 
       if (layout.arrowhead != null) {
@@ -493,6 +518,8 @@ class SvgExporter {
             : policy.roleAllowed('construction'),
         hiddenRoles: effectiveHiddenRoles,
         policy: policy,
+        background: request?.export?.background,
+        metadata: request?.export?.metadata ?? const {},
       );
     }
 
@@ -629,24 +656,41 @@ class SvgExporter {
 
     buf.writeln('<?xml version="1.0" encoding="UTF-8" standalone="no"?>');
     buf.writeln('<svg xmlns="http://www.w3.org/2000/svg"');
+    final outputUnit = switch (scene.unit) {
+      LengthUnit.m => 'mm',
+      LengthUnit.ip => 'in',
+      _ => scene.unit.name,
+    };
+    final outputUnitMultiplier = scene.unit == LengthUnit.m ? 1000.0 : 1.0;
     buf.writeln(
-      '     width="$frameWidth${scene.unit.name}" height="$frameHeight${scene.unit.name}"',
+      '     width="${frameWidth * outputUnitMultiplier}$outputUnit" height="${frameHeight * outputUnitMultiplier}$outputUnit"',
     );
     buf.writeln(
       '     viewBox="0 0 $frameWidth $frameHeight" overflow="visible">',
     );
     buf.writeln('  <!-- Generated by RelGeo CAD Workbench v0.5 -->');
-    buf.writeln(
-      '  <rect width="100%" height="100%" fill="${request?.export?.background ?? '#0F172A'}" />',
+    final metadata = _accessibleMetadataMarkup(
+      request?.export?.metadata ?? const {},
     );
+    if (metadata.isNotEmpty) buf.writeln('  $metadata');
+    final background = request?.export?.background;
+    if (background != null && background.trim().isNotEmpty) {
+      buf.writeln(
+        '  <rect width="100%" height="100%" fill="${SvgExporter._escapeXml(background)}" />',
+      );
+    }
 
     String style(Meta meta, {bool isFill = false}) {
-      meta = policy.resolveMeta(meta, scene);
+      meta = policy.resolveMeta(meta, scene, forExport: true);
       final sc =
           RenderStyle.parseColor(meta.stroke ?? '') ??
           RenderStyle.defaultFinalOutputRoleColor(meta.role);
       final sh = RenderStyle.colorToHex(sc);
-      final sw = RenderStyle.resolvedStrokeWidth(meta);
+      final resolvedWidth = RenderStyle.resolvedStrokeWidth(meta);
+      final formattedWidth = _formatSvgNumber(resolvedWidth);
+      final sw = meta.extra['renderedStrokeWidthMm'] == true
+          ? '${formattedWidth}mm'
+          : formattedWidth;
       final da = meta.dash != null
           ? RenderStyle.dashPatternForMeta(meta)
           : RenderStyle.defaultFinalOutputDashPattern(meta.role);
@@ -681,7 +725,7 @@ class SvgExporter {
       if (!policy.isVisible(obj, legacyHiddenRoles: effectiveHiddenRoles)) {
         return;
       }
-      meta = policy.resolveMeta(meta, scene);
+      meta = policy.resolveMeta(meta, scene, forExport: true);
       final transform = RenderHierarchy.transformToSvg(obj.transforms);
       if (transform != null) {
         out.writeln('  <g transform="$transform">');
@@ -891,6 +935,8 @@ class SvgExporter {
     bool showConstruction = false,
     required Set<String> hiddenRoles,
     required ResolvedRenderPolicy policy,
+    String? background,
+    required Map<String, String> metadata,
   }) {
     final sheet = scene.sheets[sheetId]!;
     final width = sheet.width;
@@ -921,12 +967,16 @@ class SvgExporter {
     }
 
     String style(Meta meta, {bool isFill = false}) {
-      meta = policy.resolveMeta(meta, scene);
+      meta = policy.resolveMeta(meta, scene, forExport: true);
       final sc =
           RenderStyle.parseColor(meta.stroke ?? '') ??
           RenderStyle.defaultFinalOutputRoleColor(meta.role);
       final sh = RenderStyle.colorToHex(sc);
-      final sw = RenderStyle.resolvedStrokeWidth(meta);
+      final resolvedWidth = RenderStyle.resolvedStrokeWidth(meta);
+      final formattedWidth = _formatSvgNumber(resolvedWidth);
+      final sw = meta.extra['renderedStrokeWidthMm'] == true
+          ? '${formattedWidth}mm'
+          : formattedWidth;
       final da = meta.dash != null
           ? RenderStyle.dashPatternForMeta(meta)
           : RenderStyle.defaultFinalOutputDashPattern(meta.role);
@@ -956,7 +1006,7 @@ class SvgExporter {
     }) {
       if (!meta.visible || !shouldRenderRole(meta.role)) return;
       if (!policy.isVisible(obj, legacyHiddenRoles: hiddenRoles)) return;
-      meta = policy.resolveMeta(meta, scene);
+      meta = policy.resolveMeta(meta, scene, forExport: true);
       final transform = RenderHierarchy.transformToSvg(obj.transforms);
       if (transform != null) {
         out.writeln('      <g transform="$transform">');
@@ -1134,9 +1184,13 @@ class SvgExporter {
       '     height="${scene.unit == LengthUnit.m ? height * 1000 : height}${displayUnit(scene.unit)}"',
     );
     buf.writeln('     viewBox="0 0 $width $height">');
-    buf.writeln(
-      '  <rect x="-10" y="-10" width="${width + 20}" height="${height + 20}" fill="#f3f4f6" />',
-    );
+    final metadataMarkup = _accessibleMetadataMarkup(metadata);
+    if (metadataMarkup.isNotEmpty) buf.writeln('  $metadataMarkup');
+    if (background != null && background.trim().isNotEmpty) {
+      buf.writeln(
+        '  <rect x="0" y="0" width="$width" height="$height" fill="${SvgExporter._escapeXml(background)}" />',
+      );
+    }
 
     final marginSize = (scene.padding) * mm;
     buf.writeln(

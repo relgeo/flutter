@@ -110,6 +110,12 @@ class CanvasPainter extends CustomPainter {
   Color get _diagnosticOverlayColor =>
       themeTokens?.diagnosticOverlayColor ?? _canvasOverlayColor;
 
+  bool get _isRenderedView => renderPolicy.mode == RenderMode.renderedView;
+
+  Color get _paperColor => _isRenderedView
+      ? Colors.white
+      : themeTokens?.canvasBackgroundColor ?? backgroundColor;
+
   bool _shouldRenderRole(String role) {
     return renderPolicy.roleAllowed(role, legacyHiddenRoles: hiddenRoles);
   }
@@ -133,10 +139,18 @@ class CanvasPainter extends CustomPainter {
     final bounds = _displayBounds;
     canvas.save();
     canvas.translate(-bounds.x, -bounds.y);
+    if (_isRenderedView) {
+      canvas.drawRect(
+        Rect.fromLTWH(bounds.x, bounds.y, bounds.width, bounds.height),
+        Paint()..color = Colors.white,
+      );
+    }
     _paintObjectMap(canvas, scene.objects, scene.objects);
     canvas.restore();
 
-    _paintSelection(canvas);
+    if (renderPolicy.mode != RenderMode.renderedView) {
+      _paintSelection(canvas);
+    }
 
     // ─── Constraint Violations overlay ───────
 
@@ -175,8 +189,9 @@ class CanvasPainter extends CustomPainter {
 
   void _paintSheet(Canvas canvas, Size size, ResolvedSheet sheet) {
     final pagePaint = Paint()
-      ..color =
-          themeTokens?.canvasBackgroundColor ?? _legacySheetBackgroundColor;
+      ..color = _isRenderedView
+          ? Colors.white
+          : themeTokens?.canvasBackgroundColor ?? _legacySheetBackgroundColor;
     final borderPaint = Paint()
       ..color = _canvasBorderColor
       ..strokeWidth = 0.8 / zoomScale
@@ -749,15 +764,16 @@ class CanvasPainter extends CustomPainter {
       // Anchor crosshairs overlay
       if (overlay.showAnchors) {
         final anchors = _getAnchorPoints(obj);
+        final markerDiameter = renderPolicy.screenSpace.markerSize;
         for (final ap in anchors) {
           final wx = ap.x + worldOffset.x;
           final wy = ap.y + worldOffset.y;
-          final r = 3.5 / zoomScale;
+          final r = markerDiameter / 2 / zoomScale;
           canvas.drawLine(Offset(wx - r, wy), Offset(wx + r, wy), anchorPaint);
           canvas.drawLine(Offset(wx, wy - r), Offset(wx, wy + r), anchorPaint);
           canvas.drawCircle(
             Offset(wx, wy),
-            1.0 / zoomScale,
+            markerDiameter * 0.2 / zoomScale,
             Paint()
               ..color = _canvasAccentColor
               ..style = PaintingStyle.fill,
@@ -1424,7 +1440,7 @@ class CanvasPainter extends CustomPainter {
         )..layout();
 
         final textBgPaint = Paint()
-          ..color = themeTokens?.canvasBackgroundColor ?? backgroundColor
+          ..color = _paperColor
           ..style = PaintingStyle.fill;
 
         canvas.save();
@@ -1585,7 +1601,7 @@ class CanvasPainter extends CustomPainter {
           tp.height + 4.0 / effectiveZoom,
         ),
         Paint()
-          ..color = themeTokens?.canvasBackgroundColor ?? backgroundColor
+          ..color = _paperColor
           ..style = PaintingStyle.fill,
       );
     }
@@ -1627,10 +1643,12 @@ class CanvasPainter extends CustomPainter {
 
       final from = Offset(layout.from.x, layout.from.y);
       final to = Offset(layout.to.x, layout.to.y);
+      final markerDiameter =
+          (ann.meta.extra['markerSize'] as num?)?.toDouble() ?? 4;
       canvas.drawLine(from, to, paint);
       canvas.drawCircle(
         from,
-        2.0 / effectiveZoom,
+        markerDiameter / 2 / effectiveZoom,
         Paint()
           ..color = color
           ..style = PaintingStyle.fill,

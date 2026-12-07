@@ -120,6 +120,7 @@ class PreviewConfig {
   final RenderTarget target;
   final ScreenSpaceConfig screenSpace;
   final RenderVisibility visibility;
+  final ExportStyle renderedStyle;
   final String lineworkColor;
   final double lineworkFillOpacity;
 
@@ -128,6 +129,7 @@ class PreviewConfig {
     this.target = const RenderTarget.scene(),
     this.screenSpace = const ScreenSpaceConfig(),
     this.visibility = const RenderVisibility(),
+    this.renderedStyle = const ExportStyle(),
     this.lineworkColor = '#1f2937',
     this.lineworkFillOpacity = 0.5,
   }) : assert(lineworkFillOpacity >= 0 && lineworkFillOpacity <= 1);
@@ -138,6 +140,10 @@ class ExportStyle {
   final String? fill;
   final double? opacity;
   final double? strokeWidth;
+  final double? helperStrokeWidth;
+  final double? pointSize;
+  final double? arrowheadSize;
+  final double? markerSize;
   final String? dash;
   final double? fontSize;
 
@@ -146,6 +152,10 @@ class ExportStyle {
     this.fill,
     this.opacity,
     this.strokeWidth,
+    this.helperStrokeWidth,
+    this.pointSize,
+    this.arrowheadSize,
+    this.markerSize,
     this.dash,
     this.fontSize,
   });
@@ -173,6 +183,8 @@ class ExportConfig {
   final ExportFrame frame;
   final RenderVisibility visibility;
   final ExportStyle style;
+
+  /// Optional page fill. Omit to keep the SVG background transparent.
   final String? background;
   final Map<String, String> metadata;
   final Object? scale;
@@ -283,25 +295,71 @@ class ResolvedRenderPolicy {
         .toDouble();
   }
 
-  Meta resolveMeta(Meta meta, ResolvedScene scene) {
+  Meta resolveMeta(Meta meta, ResolvedScene scene, {bool forExport = false}) {
     var stroke = meta.stroke;
     var fill = meta.fill;
     var opacity = meta.opacity;
     var strokeWidth = meta.strokeWidth;
     var dash = meta.dash;
+    final extra = Map<String, dynamic>.from(meta.extra);
+    var renderedStrokeWidthIsMm = extra['renderedStrokeWidthMm'] == true;
 
     if (mode == RenderMode.linework) {
       if (stroke?.trim().toLowerCase() != 'none') stroke = lineworkColor;
-      if (fill?.trim().toLowerCase() != 'none') fill = lineworkColor;
-      if (fill != null) {
+      if (fill != null && fill.trim().toLowerCase() != 'none') {
+        fill = lineworkColor;
         opacity = (opacity ?? 1) * lineworkFillOpacity;
       }
+    } else if (mode == RenderMode.shadedView && stroke == null) {
+      // Missing ShadedView strokes follow the active theme ink passed by the
+      // workbench. Explicit DSL colors and `stroke: none` remain authoritative.
+      stroke = lineworkColor;
     } else if (mode == RenderMode.renderedView) {
       stroke ??= exportStyle.stroke;
       fill ??= exportStyle.fill;
       opacity ??= exportStyle.opacity;
-      strokeWidth ??= exportStyle.strokeWidth;
+      final helperRole = const {
+        'construction',
+        'guide',
+        'centerline',
+        'hidden',
+      }.contains(meta.role);
+      final configuredStrokeWidth = helperRole
+          ? exportStyle.helperStrokeWidth ?? exportStyle.strokeWidth
+          : exportStyle.strokeWidth;
+      if (strokeWidth == null && configuredStrokeWidth != null) {
+        strokeWidth = RenderPolicyResolver.authoredStrokeWidth(
+          '${configuredStrokeWidth}mm',
+          scene.unit,
+          outputUnit: forExport ? LengthUnit.mm : scene.unit,
+        );
+        renderedStrokeWidthIsMm = forExport;
+        if (forExport) extra['renderedStrokeWidthMm'] = true;
+      }
       dash ??= exportStyle.dash;
+      if (extra['fontSize'] == null && exportStyle.fontSize != null) {
+        extra['fontSize'] = '${exportStyle.fontSize}px';
+        extra['renderedStyleFontSize'] = true;
+      }
+      if ((meta.role == 'dimension' || meta.role == 'annotation') &&
+          extra['arrowSize'] == null &&
+          exportStyle.arrowheadSize != null) {
+        extra['arrowSize'] = RenderPolicyResolver.authoredStrokeWidth(
+          '${exportStyle.arrowheadSize}mm',
+          scene.unit,
+        );
+      }
+    }
+    if (meta.role == 'annotation' && extra['markerSize'] == null) {
+      if (mode == RenderMode.renderedView && exportStyle.markerSize != null) {
+        extra['markerSize'] = RenderPolicyResolver.authoredStrokeWidth(
+          '${exportStyle.markerSize}mm',
+          scene.unit,
+        );
+      } else if (mode != RenderMode.renderedView) {
+        extra['markerSize'] = screenSpace.markerSize;
+        extra['screenSpaceMarker'] = true;
+      }
     }
 
     final helper = const {'construction', 'guide', 'centerline', 'hidden'};
@@ -312,10 +370,16 @@ class ResolvedRenderPolicy {
         scene,
         helper: helper.contains(meta.role),
       );
-    } else if (strokeWidth != null) {
+    } else if (strokeWidth != null && !renderedStrokeWidthIsMm) {
       strokeWidth =
-          RenderPolicyResolver.authoredStrokeWidth(strokeWidth, scene.unit) ??
+          RenderPolicyResolver.authoredStrokeWidth(
+            strokeWidth,
+            scene.unit,
+            outputUnit: forExport ? LengthUnit.mm : scene.unit,
+          ) ??
           strokeWidth;
+      renderedStrokeWidthIsMm = forExport;
+      if (forExport) extra['renderedStrokeWidthMm'] = true;
     }
 
     return Meta(
@@ -335,7 +399,7 @@ class ResolvedRenderPolicy {
       quantity: meta.quantity,
       finish: meta.finish,
       tolerance: meta.tolerance,
-      extra: meta.extra,
+      extra: extra,
     );
   }
 
@@ -345,7 +409,16 @@ class ResolvedRenderPolicy {
       final parsed = double.tryParse(authored.toString());
       if (parsed != null && parsed.isFinite && parsed > 0) return parsed;
     }
-    return mode == RenderMode.renderedView ? 0.0 : screenSpace.pointSize;
+    if (mode == RenderMode.renderedView) {
+      final configured = exportStyle.pointSize;
+      if (configured == null) return 0.0;
+      final diameter = RenderPolicyResolver.authoredStrokeWidth(
+        '${configured}mm',
+        scene.unit,
+      );
+      return diameter == null ? 0.0 : diameter / 2;
+    }
+    return screenSpace.pointSize;
   }
 }
 
@@ -417,7 +490,8 @@ class RenderPolicyResolver {
       visibility: visibility,
       lineworkColor: preview?.lineworkColor ?? '#1f2937',
       lineworkFillOpacity: preview?.lineworkFillOpacity ?? 0.5,
-      exportStyle: exportConfig?.style ?? const ExportStyle(),
+      exportStyle:
+          exportConfig?.style ?? preview?.renderedStyle ?? const ExportStyle(),
       // The display-policy defaults apply even when callers use the legacy
       // generateSVG(scene) entry point without a RenderRequest.
       normativeVisibility: true,
@@ -431,17 +505,13 @@ class RenderPolicyResolver {
     return policy;
   }
 
-  static double? authoredStrokeWidth(Object? raw, LengthUnit unit) {
+  static double? authoredStrokeWidth(
+    Object? raw,
+    LengthUnit unit, {
+    LengthUnit? outputUnit,
+  }) {
     if (raw == null) return null;
-    if (raw is num) return raw.isFinite && raw >= 0 ? raw.toDouble() : null;
-    if (raw is! String) return null;
-    final match = RegExp(
-      r'^(-?(?:\d+\.?\d*|\.\d+))\s*(px|mm|cm|m|in)?$',
-      caseSensitive: false,
-    ).firstMatch(raw.trim());
-    if (match == null) return null;
-    final amount = double.tryParse(match.group(1)!);
-    if (amount == null || !amount.isFinite || amount < 0) return null;
+    if (raw is! num && raw is! String) return null;
     String unitName(LengthUnit value) => switch (value) {
       LengthUnit.px => 'px',
       LengthUnit.mm => 'mm',
@@ -456,9 +526,28 @@ class RenderPolicyResolver {
       'cm': 96 / 2.54,
       'm': 96 / 0.0254,
     };
-    final from = (match.group(2) ?? unitName(unit)).toLowerCase();
-    final to = unitName(unit);
-    return amount * (pxPerUnit[from] ?? 1) / (pxPerUnit[to] ?? 1);
+    late final double amount;
+    late final String from;
+    if (raw is num) {
+      amount = raw.toDouble();
+      from = unitName(unit);
+    } else {
+      final match = RegExp(
+        r'^(-?(?:\d+\.?\d*|\.\d+))\s*(px|mm|cm|m|in)?$',
+        caseSensitive: false,
+      ).firstMatch((raw as String).trim());
+      if (match == null) return null;
+      final parsed = double.tryParse(match.group(1)!);
+      if (parsed == null) return null;
+      amount = parsed;
+      from = (match.group(2) ?? unitName(unit)).toLowerCase();
+    }
+    if (!amount.isFinite || amount < 0) return null;
+    final target = outputUnit ?? unit;
+    final to = unitName(target);
+    final converted = amount * (pxPerUnit[from] ?? 1) / (pxPerUnit[to] ?? 1);
+    // Keep physical-unit conversions concise in generated SVG attributes.
+    return double.parse(converted.toStringAsPrecision(12));
   }
 
   static const _validAlignment = {
