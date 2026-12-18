@@ -32,7 +32,7 @@ void main() {
     expect(contract['contractRevision'], 'mcp-contract-2026-11-12-r2');
     expect((contract['provenance'] as Map)['source'], 'spec');
     expect((contract['provenance'] as Map)['revision'], isNotEmpty);
-    expect(contract['cases'], hasLength(5));
+    expect(contract['cases'], hasLength(11));
   });
 
   test(
@@ -64,6 +64,42 @@ void main() {
           'runtime-empty-boolean' =>
             WorkbenchImportDiagnostics.fromCompilerError(
               'BOOLEAN_EMPTY_RESULT: no intersection',
+              path: expected['path'] as String,
+              sourceRevision: sourceRevision,
+            ),
+          'runtime-boolean-pick-out-of-range' =>
+            WorkbenchImportDiagnostics.fromCompilerError(
+              'INVALID_COLLECTION_ACCESS: requested Boolean island does not exist',
+              path: expected['path'] as String,
+              sourceRevision: sourceRevision,
+            ),
+          'runtime-boolean-hole-outside' =>
+            WorkbenchImportDiagnostics.fromCompilerError(
+              'HOLE_OUTSIDE_BOUNDARY: hole lies outside its enclosing shape',
+              path: expected['path'] as String,
+              sourceRevision: sourceRevision,
+            ),
+          'runtime-boolean-hole-overlap' =>
+            WorkbenchImportDiagnostics.fromCompilerError(
+              'HOLE_OVERLAP: holes overlap',
+              path: expected['path'] as String,
+              sourceRevision: sourceRevision,
+            ),
+          'runtime-boolean-degenerate-ring' =>
+            WorkbenchImportDiagnostics.fromCompilerError(
+              'INVALID_CLOSED_SHAPE: ring must contain non-zero area',
+              path: expected['path'] as String,
+              sourceRevision: sourceRevision,
+            ),
+          'runtime-boolean-self-intersecting-closed-shape' =>
+            WorkbenchImportDiagnostics.fromCompilerError(
+              'SELF_INTERSECTING_PATH: contour intersects itself',
+              path: expected['path'] as String,
+              sourceRevision: sourceRevision,
+            ),
+          'runtime-boolean-self-intersecting-hole' =>
+            WorkbenchImportDiagnostics.fromCompilerError(
+              'SELF_INTERSECTING_PATH: contour intersects itself',
               path: expected['path'] as String,
               sourceRevision: sourceRevision,
             ),

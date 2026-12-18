@@ -103,7 +103,14 @@ Map<String, dynamic> _projectObject(ResolvedObject object) {
       'y2': y2,
       'meta': meta,
     },
-    ResolvedRect(:final id, :final x, :final y, :final width, :final height) =>
+    ResolvedRect(
+      :final id,
+      :final x,
+      :final y,
+      :final width,
+      :final height,
+      :final holes,
+    ) =>
       {
         'id': id,
         'type': 'rect',
@@ -111,23 +118,97 @@ Map<String, dynamic> _projectObject(ResolvedObject object) {
         'y': y,
         'width': width,
         'height': height,
+        if (holes.isNotEmpty)
+          'holes': [for (final hole in holes) _projectHole(hole)],
         'meta': meta,
       },
-    ResolvedCircle(:final id, :final cx, :final cy, :final radius) => {
-      'id': id,
-      'type': 'circle',
-      'cx': cx,
-      'cy': cy,
-      'radius': radius,
-      'meta': meta,
-    },
-    ResolvedPolygon(:final id, :final points) => {
+    ResolvedCircle(
+      :final id,
+      :final cx,
+      :final cy,
+      :final radius,
+      :final holes,
+    ) =>
+      {
+        'id': id,
+        'type': 'circle',
+        'cx': cx,
+        'cy': cy,
+        'radius': radius,
+        if (holes.isNotEmpty)
+          'holes': [for (final hole in holes) _projectHole(hole)],
+        'meta': meta,
+      },
+    ResolvedEllipse(
+      :final id,
+      :final cx,
+      :final cy,
+      :final rx,
+      :final ry,
+      :final rotation,
+      :final holes,
+    ) =>
+      {
+        'id': id,
+        'type': 'ellipse',
+        'cx': cx,
+        'cy': cy,
+        'rx': rx,
+        'ry': ry,
+        'rotation': rotation,
+        if (holes.isNotEmpty)
+          'holes': [for (final hole in holes) _projectHole(hole)],
+        'meta': meta,
+      },
+    ResolvedPath(
+      :final id,
+      :final points,
+      :final segments,
+      :final closed,
+      :final holes,
+    ) =>
+      {
+        'id': id,
+        'type': 'path',
+        'points': [
+          if (points.isNotEmpty)
+            for (final point in points) {'x': point.x, 'y': point.y}
+          else
+            for (final segment in segments) _projectSegmentEndpoint(segment),
+        ],
+        'segments': [for (final segment in segments) _projectSegment(segment)],
+        'closed': closed,
+        if (holes.isNotEmpty)
+          'holes': [for (final hole in holes) _projectHole(hole)],
+        'meta': meta,
+      },
+    ResolvedPolygon(:final id, :final points, :final holes) => {
       'id': id,
       'type': 'polygon',
       'points': [
         for (final point in points) {'x': point.x, 'y': point.y},
       ],
+      if (holes.isNotEmpty)
+        'holes': [for (final hole in holes) _projectHole(hole)],
       'meta': meta,
+    },
+    ResolvedClone(:final id, :final of, :final children, :final transforms) => {
+      'id': id,
+      'type': 'clone',
+      'of': of,
+      'children': children,
+      'transform': [
+        for (final transform in transforms) _projectTransform(transform),
+      ],
+      'meta': meta,
+    },
+    ResolvedGroup(:final id, :final children, :final transforms) => {
+      'id': id,
+      'type': 'group',
+      'children': children,
+      'transform': [
+        for (final transform in transforms) _projectTransform(transform),
+      ],
     },
     ResolvedBoolean(
       :final id,
@@ -144,16 +225,14 @@ Map<String, dynamic> _projectObject(ResolvedObject object) {
           for (final point in points) {'x': point.x, 'y': point.y},
         ],
         'segments': [for (final segment in segments) _projectSegment(segment)],
-        'holes': [
-          for (final hole in holes)
-            {
-              'segments': [
-                for (final segment in hole.segments) _projectSegment(segment),
-              ],
-            },
-        ],
+        'holes': [for (final hole in holes) _projectHole(hole)],
         'meta': meta,
       },
+    ResolvedCollection(:final id, :final children) => {
+      'id': id,
+      'type': 'collection',
+      'children': children,
+    },
     ResolvedText(
       :final id,
       :final x,
@@ -180,6 +259,40 @@ Map<String, dynamic> _projectObject(ResolvedObject object) {
   };
 }
 
+Map<String, dynamic> _projectHole(ResolvedHole hole) => {
+  'segments': [for (final segment in hole.segments) _projectSegment(segment)],
+};
+
+Map<String, double> _projectSegmentEndpoint(PathResolvedSegment segment) {
+  return switch (segment) {
+    LineSegment(:final x2, :final y2) => {'x': x2, 'y': y2},
+    ArcSegment(:final x2, :final y2) => {'x': x2, 'y': y2},
+    QuadraticSegment(:final x2, :final y2) => {'x': x2, 'y': y2},
+    CubicSegment(:final x2, :final y2) => {'x': x2, 'y': y2},
+  };
+}
+
+Map<String, dynamic> _projectTransform(ResolvedTransformOp transform) {
+  return switch (transform) {
+    TranslateOp(:final x, :final y) => {'type': 'translate', 'x': x, 'y': y},
+    RotateOp(:final angle, :final origin) => {
+      'type': 'rotate',
+      'angle': angle,
+      'origin': {'x': origin.x, 'y': origin.y},
+    },
+    ScaleOp(:final sx, :final sy, :final origin) => {
+      'type': 'scale',
+      'factor': [sx, sy],
+      'origin': {'x': origin.x, 'y': origin.y},
+    },
+    MirrorOp(:final axis, :final origin) => {
+      'type': 'mirror',
+      'axis': axis,
+      'origin': {'x': origin.x, 'y': origin.y},
+    },
+  };
+}
+
 Map<String, dynamic> _projectMeta(Meta meta) {
   final result = <String, dynamic>{};
   if (!meta.visible) result['visible'] = false;
@@ -199,6 +312,7 @@ Map<String, dynamic> _projectMeta(Meta meta) {
   if (meta.finish != null) result['finish'] = meta.finish;
   if (meta.tolerance != null) result['tolerance'] = meta.tolerance;
   result.addAll(meta.extra);
+  result.remove('visibleExplicit');
   return result;
 }
 
@@ -245,6 +359,8 @@ Map<String, dynamic> _projectSegment(PathResolvedSegment segment) {
       :final radius,
       :final sweep,
       :final largeArc,
+      :final xt,
+      :final yt,
     ) =>
       {
         'type': 'arc',
@@ -257,6 +373,8 @@ Map<String, dynamic> _projectSegment(PathResolvedSegment segment) {
         'radius': radius,
         'sweep': sweep,
         'largeArc': largeArc,
+        'xt': ?xt,
+        'yt': ?yt,
       },
     QuadraticSegment(
       :final x1,
@@ -378,19 +496,25 @@ bool _isDegenerateLineSegment(dynamic segment) {
 }
 
 int _comparePointLists(dynamic left, dynamic right) {
-  final x = _compareNumbers(left['x'], right['x']);
+  final x = _compareOrderingNumbers(left['x'], right['x']);
   if (x != 0) return x;
-  return _compareNumbers(left['y'], right['y']);
+  return _compareOrderingNumbers(left['y'], right['y']);
 }
 
 int _compareSegmentLists(dynamic left, dynamic right) {
-  final x1 = _compareNumbers(left['x1'], right['x1']);
+  final x1 = _compareOrderingNumbers(left['x1'], right['x1']);
   if (x1 != 0) return x1;
-  final y1 = _compareNumbers(left['y1'], right['y1']);
+  final y1 = _compareOrderingNumbers(left['y1'], right['y1']);
   if (y1 != 0) return y1;
-  final x2 = _compareNumbers(left['x2'], right['x2']);
+  final x2 = _compareOrderingNumbers(left['x2'], right['x2']);
   if (x2 != 0) return x2;
-  return _compareNumbers(left['y2'], right['y2']);
+  return _compareOrderingNumbers(left['y2'], right['y2']);
+}
+
+int _compareOrderingNumbers(dynamic left, dynamic right) {
+  double key(dynamic value) =>
+      ((value as num).toDouble() * 1000000 + 0.5).floorToDouble();
+  return key(left).compareTo(key(right));
 }
 
 int _compareNumbers(dynamic left, dynamic right) {

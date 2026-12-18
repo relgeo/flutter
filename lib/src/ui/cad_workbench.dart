@@ -731,7 +731,8 @@ objects:
   sub_lubang:
     type: boolean
     operation: subtract
-    shapes: [plat, c_lubang]
+    base: plat
+    tools: [c_lubang]
     meta:
       role: final
       fill: "#1e293b"
@@ -792,21 +793,19 @@ objects:
     _layoutController.addListener(_onLayoutChanged);
     _selectionController.addListener(_onSelectionChanged);
     _applyBehaviorPreset(_workbenchProfile);
-    _loadWorkbenchPreferences(initialDsl);
+    _compileDSL(initialDsl);
+    _loadWorkbenchPreferences();
     _loadLayoutPreferences();
     _loadRecentDocuments();
     _loadRecoveryDraft();
   }
 
-  Future<void> _loadWorkbenchPreferences(String initialDsl) async {
+  Future<void> _loadWorkbenchPreferences() async {
     final saved = await _preferencesController.load();
     final displayPreferences = await WorkbenchDisplayPreferencesStore.load();
     if (!mounted) return;
     setState(() => _displayPreferences = displayPreferences);
-    if (saved == null) {
-      _compileDSL(initialDsl);
-      return;
-    }
+    if (saved == null) return;
 
     _overlayController.restore(
       overlay: OverlayOptions(
@@ -818,7 +817,6 @@ objects:
       followProfileOverlay: saved.followProfileOverlay,
       followProfileRoleFilter: saved.followProfileRoleFilter,
     );
-    _compileDSL(initialDsl);
   }
 
   Future<void> _loadLayoutPreferences() async {

@@ -1,6 +1,9 @@
+import 'dart:ui' show ImageByteFormat, PictureRecorder;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:relgeo_flutter/relgeo_flutter.dart';
+import 'package:relgeo_flutter/src/ui/render_hierarchy.dart';
 
 ResolvedScene _baseScene() {
   return ResolvedScene(
@@ -30,6 +33,76 @@ ResolvedScene _baseScene() {
 }
 
 void main() {
+  test('mirror presentation matches geometry for every axis', () {
+    final painter = CanvasPainter(scene: _baseScene());
+    const origin = (x: 3.0, y: 4.0);
+    const point = (x: 5.0, y: 7.0);
+    for (final (axis, expected, svgScale) in [
+      ('x', (x: 1.0, y: 7.0), 'scale(-1, 1)'),
+      ('y', (x: 5.0, y: 1.0), 'scale(1, -1)'),
+      ('both', (x: 1.0, y: 1.0), 'scale(-1, -1)'),
+    ]) {
+      final op = MirrorOp(axis, origin);
+      expect(applyTransformPipeline(point, [op]), expected);
+      final recorder = PictureRecorder();
+      final canvas = Canvas(recorder);
+      painter.applyTransformOp(canvas, op);
+      final matrix = canvas.getTransform();
+      expect(
+        matrix[0] * point.x + matrix[4] * point.y + matrix[12],
+        expected.x,
+      );
+      expect(
+        matrix[1] * point.x + matrix[5] * point.y + matrix[13],
+        expected.y,
+      );
+      expect(RenderHierarchy.transformToSvg([op]), contains(svgScale));
+      recorder.endRecording().dispose();
+    }
+  });
+
+  test(
+    'model preview paints Boolean collection children in their parent transform',
+    () async {
+      final scene = ResolvedScene(
+        unit: LengthUnit.mm,
+        objects: {
+          'islands': ResolvedCollection(
+            id: 'islands',
+            meta: Meta(),
+            children: const ['islands[0]', 'islands[1]'],
+            transforms: [TranslateOp(10, 0)],
+          ),
+          for (final entry in const [('islands[0]', 0.0), ('islands[1]', 20.0)])
+            entry.$1: ResolvedRect(
+              id: entry.$1,
+              meta: Meta(fill: '#ff0000', stroke: '#ff0000', strokeWidth: 0),
+              x: entry.$2,
+              y: 0,
+              width: 10,
+              height: 10,
+            ),
+        },
+        parameters: const {},
+        values: const {},
+        bbox: const BoundingBox(x: 0, y: 0, width: 50, height: 20),
+      );
+      final recorder = PictureRecorder();
+      CanvasPainter(scene: scene).paint(Canvas(recorder), const Size(50, 20));
+      final image = await recorder.endRecording().toImage(50, 20);
+      final pixels = await image.toByteData(format: ImageByteFormat.rawRgba);
+      expect(pixels, isNotNull);
+
+      int greenAt(int x, int y) => pixels!.getUint8((y * 50 + x) * 4 + 1);
+      expect(greenAt(15, 5), lessThan(100));
+      expect(greenAt(35, 5), lessThan(100));
+      expect(greenAt(5, 5), greaterThan(200));
+      expect(greenAt(25, 5), greaterThan(200));
+
+      image.dispose();
+    },
+  );
+
   test(
     'canvas painter resolves visible default stroke width for preview path',
     () {

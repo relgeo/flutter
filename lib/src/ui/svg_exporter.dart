@@ -10,9 +10,13 @@ import 'render_typography.dart';
 
 const _activeRelGeoVersion = 'v0.5';
 
-String _metadataAttributes(ResolvedObject obj, Meta meta) {
+String _metadataAttributes(
+  ResolvedObject obj,
+  Meta meta, {
+  String? instanceId,
+}) {
   final attrs = <String>[
-    'id="${SvgExporter._escapeXml(obj.id)}"',
+    'id="${SvgExporter._escapeXml(instanceId ?? obj.id)}"',
     'class="role-${SvgExporter._escapeXml(meta.role.replaceAll(RegExp(r'\\s+'), '-'))}"',
     'data-role="${SvgExporter._escapeXml(meta.role)}"',
   ];
@@ -94,6 +98,7 @@ class SvgExporter {
     required double y,
     required String content,
     required String indent,
+    String? instanceId,
     double presentationalScale = 1.0,
   }) {
     final strokeColor =
@@ -115,7 +120,7 @@ class SvgExporter {
     final rawLineHeight = meta.extra['lineHeight'];
     final lineStep = rawLineHeight == null ? '1em' : '${rawLineHeight}em';
 
-    final attrs = _metadataAttributes(obj, meta);
+    final attrs = _metadataAttributes(obj, meta, instanceId: instanceId);
 
     if (lines.length <= 1) {
       out.writeln(
@@ -198,6 +203,7 @@ class SvgExporter {
     required ResolvedAnnotation annotation,
     required Meta meta,
     required String indent,
+    String? instanceId,
     double presentationalScale = 1.0,
   }) {
     final leader = annotation.leader;
@@ -221,7 +227,7 @@ class SvgExporter {
         defaultFill: const Color(0xFF333333),
       ),
     );
-    final attrs = _metadataAttributes(annotation, meta);
+    final attrs = _metadataAttributes(annotation, meta, instanceId: instanceId);
     final lines = text.split('\n');
     final vectorEffect = _vectorEffectAttr(meta);
     final markerDiameter = (meta.extra['markerSize'] as num?)?.toDouble() ?? 4;
@@ -301,6 +307,7 @@ class SvgExporter {
     required ResolvedDimension dim,
     required Meta meta,
     required String indent,
+    String? instanceId,
     double presentationalScale = 1.0,
   }) {
     final strokeColor =
@@ -322,7 +329,7 @@ class SvgExporter {
     final fontSize =
         RenderTypography.dimensionFontSize(meta, scene) / presentationalScale;
     final fontFamily = RenderTypography.fontFamily(meta);
-    final attrs = _metadataAttributes(dim, meta);
+    final attrs = _metadataAttributes(dim, meta, instanceId: instanceId);
     final vectorEffect = _vectorEffectAttr(meta);
 
     switch (dim.kind) {
@@ -709,8 +716,8 @@ class SvgExporter {
       return 'fill="none" stroke="$sh" stroke-width="$sw"$ds$ve';
     }
 
-    String attrs(ResolvedObject obj, Meta meta) =>
-        _metadataAttributes(obj, meta);
+    String attrs(ResolvedObject obj, Meta meta, [String? instanceId]) =>
+        _metadataAttributes(obj, meta, instanceId: instanceId);
 
     bool shouldRenderRole(String role) {
       return policy.roleAllowed(role, legacyHiddenRoles: effectiveHiddenRoles);
@@ -721,6 +728,7 @@ class SvgExporter {
       ResolvedObject obj,
       Meta meta, {
       double presentationalScale = 1.0,
+      String? instanceId,
     }) {
       if (!policy.isVisible(obj, legacyHiddenRoles: effectiveHiddenRoles)) {
         return;
@@ -733,15 +741,32 @@ class SvgExporter {
       switch (obj) {
         case ResolvedLine(:final x1, :final y1, :final x2, :final y2):
           out.writeln(
-            '  <line ${attrs(obj, meta)} x1="$x1" y1="$y1" x2="$x2" y2="$y2" ${style(meta)} />',
+            '  <line ${attrs(obj, meta, instanceId)} x1="$x1" y1="$y1" x2="$x2" y2="$y2" ${style(meta)} />',
           );
-        case ResolvedRect(:final x, :final y, :final width, :final height):
-          out.writeln(
-            '  <rect ${attrs(obj, meta)} x="$x" y="$y" width="$width" height="$height" ${style(meta, isFill: true)} />',
-          );
+        case ResolvedRect(
+          :final x,
+          :final y,
+          :final width,
+          :final height,
+          :final holes,
+        ):
+          if (holes.isEmpty) {
+            out.writeln(
+              '  <rect ${attrs(obj, meta, instanceId)} x="$x" y="$y" width="$width" height="$height" ${style(meta, isFill: true)} />',
+            );
+          } else {
+            _writeSVGSegments(
+              out,
+              _rectSegments(x, y, width, height),
+              true,
+              style(meta, isFill: true),
+              attrs: attrs(obj, meta, instanceId),
+              additionalSubpaths: [for (final hole in holes) hole.segments],
+            );
+          }
         case ResolvedCircle(:final cx, :final cy, :final radius):
           out.writeln(
-            '  <circle ${attrs(obj, meta)} cx="$cx" cy="$cy" r="$radius" ${style(meta, isFill: true)} />',
+            '  <circle ${attrs(obj, meta, instanceId)} cx="$cx" cy="$cy" r="$radius" ${style(meta, isFill: true)} />',
           );
         case ResolvedEllipse(
           :final cx,
@@ -754,7 +779,7 @@ class SvgExporter {
               ? ''
               : ' transform="rotate(${_ellipseTransformDegrees(rotation)} $cx $cy)"';
           out.writeln(
-            '  <ellipse ${attrs(obj, meta)} cx="$cx" cy="$cy" rx="$rx" ry="$ry"$transform ${style(meta, isFill: true)} />',
+            '  <ellipse ${attrs(obj, meta, instanceId)} cx="$cx" cy="$cy" rx="$rx" ry="$ry"$transform ${style(meta, isFill: true)} />',
           );
         case ResolvedArc(
           :final cx,
@@ -774,7 +799,7 @@ class SvgExporter {
           final x2 = cx + radius * math.cos(ea);
           final y2 = cy + radius * math.sin(ea);
           out.writeln(
-            '  <path ${attrs(obj, meta)} d="M $x1 $y1 A $radius $radius 0 $largeArc $sweep $x2 $y2" ${style(meta)} />',
+            '  <path ${attrs(obj, meta, instanceId)} d="M $x1 $y1 A $radius $radius 0 $largeArc $sweep $x2 $y2" ${style(meta)} />',
           );
         case ResolvedQuadratic(
           :final x1,
@@ -785,7 +810,7 @@ class SvgExporter {
           :final y2,
         ):
           out.writeln(
-            '  <path ${attrs(obj, meta)} d="M $x1 $y1 Q $cpx $cpy $x2 $y2" ${style(meta)} />',
+            '  <path ${attrs(obj, meta, instanceId)} d="M $x1 $y1 Q $cpx $cpy $x2 $y2" ${style(meta)} />',
           );
         case ResolvedCubic(
           :final x1,
@@ -798,7 +823,7 @@ class SvgExporter {
           :final y2,
         ):
           out.writeln(
-            '  <path ${attrs(obj, meta)} d="M $x1 $y1 C $cp1x $cp1y $cp2x $cp2y $x2 $y2" ${style(meta)} />',
+            '  <path ${attrs(obj, meta, instanceId)} d="M $x1 $y1 C $cp1x $cp1y $cp2x $cp2y $x2 $y2" ${style(meta)} />',
           );
         case ResolvedPath(:final segments, :final closed):
           _writeSVGSegments(
@@ -806,7 +831,7 @@ class SvgExporter {
             segments,
             closed,
             style(meta, isFill: closed),
-            attrs: attrs(obj, meta),
+            attrs: attrs(obj, meta, instanceId),
           );
         case ResolvedPolygon(:final segments):
           _writeSVGSegments(
@@ -814,15 +839,16 @@ class SvgExporter {
             segments,
             true,
             style(meta, isFill: true),
-            attrs: attrs(obj, meta),
+            attrs: attrs(obj, meta, instanceId),
           );
-        case ResolvedBoolean(:final segments):
+        case ResolvedBoolean(:final segments, :final holes):
           _writeSVGSegments(
             out,
             segments,
             true,
             style(meta, isFill: true),
-            attrs: attrs(obj, meta),
+            attrs: attrs(obj, meta, instanceId),
+            additionalSubpaths: [for (final hole in holes) hole.segments],
           );
         case ResolvedPoint(:final x, :final y):
           final size = _pointSize(
@@ -845,7 +871,7 @@ class SvgExporter {
           out.writeln(
             '  ${_pointMarkup(
               shape: pointShape,
-              attributes: attrs(obj, meta),
+              attributes: attrs(obj, meta, instanceId),
               style: style(meta, isFill: fillShape),
               x: x,
               y: y,
@@ -857,6 +883,7 @@ class SvgExporter {
           _writeText(
             out,
             obj: obj,
+            instanceId: instanceId,
             meta: meta,
             x: x,
             y: y,
@@ -869,6 +896,7 @@ class SvgExporter {
             out,
             scene: renderScene,
             dim: obj,
+            instanceId: instanceId,
             meta: meta,
             indent: '  ',
           );
@@ -877,6 +905,7 @@ class SvgExporter {
             out,
             scene: renderScene,
             annotation: obj,
+            instanceId: instanceId,
             meta: meta,
             indent: '  ',
           );
@@ -897,6 +926,13 @@ class SvgExporter {
         buf,
         obj,
         meta,
+        presentationalScale: presentationalScale,
+      ),
+      renderInstancePrimitive: (obj, meta, instanceId) => writePrimitive(
+        buf,
+        obj,
+        meta,
+        instanceId: instanceId,
         presentationalScale: presentationalScale,
       ),
       withTransformScope: (transforms, renderChild) {
@@ -995,14 +1031,15 @@ class SvgExporter {
       return 'fill="none" stroke="$sh" stroke-width="$sw"$ds$ve';
     }
 
-    String attrs(ResolvedObject obj, Meta meta) =>
-        _metadataAttributes(obj, meta);
+    String attrs(ResolvedObject obj, Meta meta, [String? instanceId]) =>
+        _metadataAttributes(obj, meta, instanceId: instanceId);
 
     void writePrimitive(
       StringBuffer out,
       ResolvedObject obj,
       Meta meta, {
       double presentationalScale = 1.0,
+      String? instanceId,
     }) {
       if (!meta.visible || !shouldRenderRole(meta.role)) return;
       if (!policy.isVisible(obj, legacyHiddenRoles: hiddenRoles)) return;
@@ -1015,15 +1052,33 @@ class SvgExporter {
       switch (obj) {
         case ResolvedLine(:final x1, :final y1, :final x2, :final y2):
           out.writeln(
-            '      <line ${attrs(obj, meta)} x1="$x1" y1="$y1" x2="$x2" y2="$y2" ${style(meta)} />',
+            '      <line ${attrs(obj, meta, instanceId)} x1="$x1" y1="$y1" x2="$x2" y2="$y2" ${style(meta)} />',
           );
-        case ResolvedRect(:final x, :final y, :final width, :final height):
-          out.writeln(
-            '      <rect ${attrs(obj, meta)} x="$x" y="$y" width="$width" height="$height" ${style(meta, isFill: true)} />',
-          );
+        case ResolvedRect(
+          :final x,
+          :final y,
+          :final width,
+          :final height,
+          :final holes,
+        ):
+          if (holes.isEmpty) {
+            out.writeln(
+              '      <rect ${attrs(obj, meta, instanceId)} x="$x" y="$y" width="$width" height="$height" ${style(meta, isFill: true)} />',
+            );
+          } else {
+            _writeSVGSegments(
+              out,
+              _rectSegments(x, y, width, height),
+              true,
+              style(meta, isFill: true),
+              attrs: attrs(obj, meta, instanceId),
+              indent: '      ',
+              additionalSubpaths: [for (final hole in holes) hole.segments],
+            );
+          }
         case ResolvedCircle(:final cx, :final cy, :final radius):
           out.writeln(
-            '      <circle ${attrs(obj, meta)} cx="$cx" cy="$cy" r="$radius" ${style(meta, isFill: true)} />',
+            '      <circle ${attrs(obj, meta, instanceId)} cx="$cx" cy="$cy" r="$radius" ${style(meta, isFill: true)} />',
           );
         case ResolvedEllipse(
           :final cx,
@@ -1036,7 +1091,7 @@ class SvgExporter {
               ? ''
               : ' transform="rotate(${_ellipseTransformDegrees(rotation)} $cx $cy)"';
           out.writeln(
-            '      <ellipse ${attrs(obj, meta)} cx="$cx" cy="$cy" rx="$rx" ry="$ry"$transform ${style(meta, isFill: true)} />',
+            '      <ellipse ${attrs(obj, meta, instanceId)} cx="$cx" cy="$cy" rx="$rx" ry="$ry"$transform ${style(meta, isFill: true)} />',
           );
         case ResolvedArc(
           :final cx,
@@ -1056,7 +1111,7 @@ class SvgExporter {
           final x2 = cx + radius * math.cos(ea);
           final y2 = cy + radius * math.sin(ea);
           out.writeln(
-            '      <path ${attrs(obj, meta)} d="M $x1 $y1 A $radius $radius 0 $largeArc $sweep $x2 $y2" ${style(meta)} />',
+            '      <path ${attrs(obj, meta, instanceId)} d="M $x1 $y1 A $radius $radius 0 $largeArc $sweep $x2 $y2" ${style(meta)} />',
           );
         case ResolvedQuadratic(
           :final x1,
@@ -1067,7 +1122,7 @@ class SvgExporter {
           :final y2,
         ):
           out.writeln(
-            '      <path ${attrs(obj, meta)} d="M $x1 $y1 Q $cpx $cpy $x2 $y2" ${style(meta)} />',
+            '      <path ${attrs(obj, meta, instanceId)} d="M $x1 $y1 Q $cpx $cpy $x2 $y2" ${style(meta)} />',
           );
         case ResolvedCubic(
           :final x1,
@@ -1080,7 +1135,7 @@ class SvgExporter {
           :final y2,
         ):
           out.writeln(
-            '      <path ${attrs(obj, meta)} d="M $x1 $y1 C $cp1x $cp1y $cp2x $cp2y $x2 $y2" ${style(meta)} />',
+            '      <path ${attrs(obj, meta, instanceId)} d="M $x1 $y1 C $cp1x $cp1y $cp2x $cp2y $x2 $y2" ${style(meta)} />',
           );
         case ResolvedPath(:final segments, :final closed):
           _writeSVGSegments(
@@ -1088,7 +1143,7 @@ class SvgExporter {
             segments,
             closed,
             style(meta, isFill: closed),
-            attrs: attrs(obj, meta),
+            attrs: attrs(obj, meta, instanceId),
             indent: '      ',
           );
         case ResolvedPolygon(:final segments):
@@ -1097,17 +1152,18 @@ class SvgExporter {
             segments,
             true,
             style(meta, isFill: true),
-            attrs: attrs(obj, meta),
+            attrs: attrs(obj, meta, instanceId),
             indent: '      ',
           );
-        case ResolvedBoolean(:final segments):
+        case ResolvedBoolean(:final segments, :final holes):
           _writeSVGSegments(
             out,
             segments,
             true,
             style(meta, isFill: true),
-            attrs: attrs(obj, meta),
+            attrs: attrs(obj, meta, instanceId),
             indent: '      ',
+            additionalSubpaths: [for (final hole in holes) hole.segments],
           );
         case ResolvedPoint(:final x, :final y):
           final size = _pointSize(
@@ -1130,7 +1186,7 @@ class SvgExporter {
           out.writeln(
             '      ${_pointMarkup(
               shape: pointShape,
-              attributes: attrs(obj, meta),
+              attributes: attrs(obj, meta, instanceId),
               style: style(meta, isFill: fillShape),
               x: x,
               y: y,
@@ -1142,6 +1198,7 @@ class SvgExporter {
           _writeText(
             out,
             obj: obj,
+            instanceId: instanceId,
             meta: meta,
             x: x,
             y: y,
@@ -1154,6 +1211,7 @@ class SvgExporter {
             out,
             scene: scene,
             dim: obj,
+            instanceId: instanceId,
             meta: meta,
             indent: '      ',
             presentationalScale: presentationalScale,
@@ -1163,6 +1221,7 @@ class SvgExporter {
             out,
             scene: scene,
             annotation: obj,
+            instanceId: instanceId,
             meta: meta,
             indent: '      ',
             presentationalScale: presentationalScale,
@@ -1218,12 +1277,20 @@ class SvgExporter {
       );
       RenderHierarchy.renderRootedObjects(
         objects: view.objects,
+        includeCloneSources: false,
         objectLookup: view.objects,
         shouldRenderRole: shouldRenderRole,
         renderPrimitive: (obj, meta) => writePrimitive(
           buf,
           obj,
           meta,
+          presentationalScale: presentationalScale,
+        ),
+        renderInstancePrimitive: (obj, meta, instanceId) => writePrimitive(
+          buf,
+          obj,
+          meta,
+          instanceId: instanceId,
           presentationalScale: presentationalScale,
         ),
         withTransformScope: (transforms, renderChild) {
@@ -1302,64 +1369,87 @@ class SvgExporter {
     String styleStr, {
     String attrs = '',
     String indent = '  ',
+    List<List<PathResolvedSegment>> additionalSubpaths = const [],
   }) {
     if (segments.isEmpty) return;
     final pd = StringBuffer();
-    bool first = true;
-    for (final seg in segments) {
-      switch (seg) {
-        case LineSegment(:final x1, :final y1, :final x2, :final y2):
-          if (first) {
-            pd.write('M $x1 $y1 ');
-            first = false;
-          }
-          pd.write('L $x2 $y2 ');
-        case ArcSegment(
-          :final x1,
-          :final y1,
-          :final x2,
-          :final y2,
-          :final radius,
-          :final largeArc,
-          :final sweep,
-        ):
-          if (first) {
-            pd.write('M $x1 $y1 ');
-            first = false;
-          }
-          pd.write('A $radius $radius 0 $largeArc $sweep $x2 $y2 ');
-        case QuadraticSegment(
-          :final x1,
-          :final y1,
-          :final cpx,
-          :final cpy,
-          :final x2,
-          :final y2,
-        ):
-          if (first) {
-            pd.write('M $x1 $y1 ');
-            first = false;
-          }
-          pd.write('Q $cpx $cpy $x2 $y2 ');
-        case CubicSegment(
-          :final x1,
-          :final y1,
-          :final cp1x,
-          :final cp1y,
-          :final cp2x,
-          :final cp2y,
-          :final x2,
-          :final y2,
-        ):
-          if (first) {
-            pd.write('M $x1 $y1 ');
-            first = false;
-          }
-          pd.write('C $cp1x $cp1y $cp2x $cp2y $x2 $y2 ');
+    void writeSubpath(List<PathResolvedSegment> ring) {
+      bool first = true;
+      for (final seg in ring) {
+        switch (seg) {
+          case LineSegment(:final x1, :final y1, :final x2, :final y2):
+            if (first) {
+              pd.write('M $x1 $y1 ');
+              first = false;
+            }
+            pd.write('L $x2 $y2 ');
+          case ArcSegment(
+            :final x1,
+            :final y1,
+            :final x2,
+            :final y2,
+            :final radius,
+            :final largeArc,
+            :final sweep,
+          ):
+            if (first) {
+              pd.write('M $x1 $y1 ');
+              first = false;
+            }
+            pd.write('A $radius $radius 0 $largeArc $sweep $x2 $y2 ');
+          case QuadraticSegment(
+            :final x1,
+            :final y1,
+            :final cpx,
+            :final cpy,
+            :final x2,
+            :final y2,
+          ):
+            if (first) {
+              pd.write('M $x1 $y1 ');
+              first = false;
+            }
+            pd.write('Q $cpx $cpy $x2 $y2 ');
+          case CubicSegment(
+            :final x1,
+            :final y1,
+            :final cp1x,
+            :final cp1y,
+            :final cp2x,
+            :final cp2y,
+            :final x2,
+            :final y2,
+          ):
+            if (first) {
+              pd.write('M $x1 $y1 ');
+              first = false;
+            }
+            pd.write('C $cp1x $cp1y $cp2x $cp2y $x2 $y2 ');
+        }
       }
+      if (closed) pd.write('Z ');
     }
-    if (closed) pd.write('Z');
+
+    writeSubpath(segments);
+    for (final subpath in additionalSubpaths) {
+      if (subpath.isNotEmpty) writeSubpath(subpath);
+    }
     final attrPrefix = attrs.isEmpty ? '' : '$attrs ';
-    buf.writeln('$indent<path ${attrPrefix}d="${pd.toString()}" $styleStr />');
+    final fillRule = additionalSubpaths.isEmpty ? '' : 'fill-rule="evenodd" ';
+    buf.writeln(
+      '$indent<path $attrPrefix$fillRule d="${pd.toString().trim()}" $styleStr />',
+    );
   }
+
+  static List<PathResolvedSegment> _rectSegments(
+    double x,
+    double y,
+    double width,
+    double height,
+  ) => [
+    LineSegment(x, y, x + width, y),
+    LineSegment(x + width, y, x + width, y + height),
+    LineSegment(x + width, y + height, x, y + height),
+    LineSegment(x, y + height, x, y),
+  ];
 }

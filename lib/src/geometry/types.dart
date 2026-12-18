@@ -323,6 +323,7 @@ class LineSegment extends PathResolvedSegment {
 
 class ArcSegment extends PathResolvedSegment {
   final double x1, y1, x2, y2, cx, cy, radius;
+  final double? xt, yt;
   final int sweep;
   final int largeArc;
   ArcSegment({
@@ -335,6 +336,8 @@ class ArcSegment extends PathResolvedSegment {
     required this.radius,
     required this.sweep,
     required this.largeArc,
+    this.xt,
+    this.yt,
   });
 }
 

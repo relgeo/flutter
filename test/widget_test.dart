@@ -161,6 +161,7 @@ void main() {
 
     await tester.pumpWidget(const RelGeoCADApp(showInWindowMenu: true));
 
+    expect(find.byKey(const Key('scene-canvas')), findsOneWidget);
     expect(find.byKey(const Key('workbench-menu-bar')), findsOneWidget);
     expect(find.text('DSL EDITOR'), findsOneWidget);
     expect(find.text('VIEWPORT'), findsOneWidget);

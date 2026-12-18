@@ -247,6 +247,7 @@ class CanvasPainter extends CustomPainter {
       canvas.translate(-viewOriginX, -viewOriginY);
       RenderHierarchy.renderRootedObjects(
         objects: view.objects,
+        includeCloneSources: false,
         objectLookup: view.objects,
         shouldRenderRole: _shouldRenderRole,
         renderPrimitive: (obj, meta) =>
@@ -299,12 +300,20 @@ class CanvasPainter extends CustomPainter {
     Map<String, ResolvedObject> objects,
     Map<String, ResolvedObject> objectLookup,
   ) {
-    for (final obj in objects.values) {
-      if (!renderPolicy.isVisible(obj, legacyHiddenRoles: hiddenRoles)) {
-        continue;
-      }
-      _paintResolvedObject(canvas, obj, objectLookup);
-    }
+    RenderHierarchy.renderRootedObjects(
+      objects: objects,
+      objectLookup: objectLookup,
+      shouldRenderRole: _shouldRenderRole,
+      renderPrimitive: (obj, meta) => _paintPrimitiveObject(canvas, obj, meta),
+      withTransformScope: (transforms, renderChild) {
+        canvas.save();
+        for (final transform in transforms) {
+          applyTransformOp(canvas, transform);
+        }
+        renderChild();
+        canvas.restore();
+      },
+    );
   }
 
   void _paintPrimitiveObject(Canvas canvas, ResolvedObject obj, Meta meta) {
@@ -373,108 +382,6 @@ class CanvasPainter extends CustomPainter {
         drawDimension(canvas, obj, strokePaint.color);
       case ResolvedAnnotation():
         drawAnnotation(canvas, obj, strokePaint.color);
-      default:
-        break;
-    }
-
-    canvas.restore();
-  }
-
-  void _paintResolvedObject(
-    Canvas canvas,
-    ResolvedObject obj,
-    Map<String, ResolvedObject> objectLookup,
-  ) {
-    if (!renderPolicy.isVisible(obj, legacyHiddenRoles: hiddenRoles)) return;
-    canvas.save();
-    if (obj.transforms.isNotEmpty) {
-      for (final op in obj.transforms) {
-        applyTransformOp(canvas, op);
-      }
-    }
-
-    final strokePaint = getPaintForMeta(obj.meta, isFill: false);
-    final fillPaint = getPaintForMeta(obj.meta, isFill: true);
-    final dashPattern = getDashPatternForMeta(obj.meta);
-
-    switch (obj) {
-      case ResolvedPoint():
-        drawPoint(canvas, obj, strokePaint);
-      case ResolvedLine():
-        drawLine(canvas, obj, strokePaint, dashPattern);
-      case ResolvedRect():
-        drawRect(canvas, obj, strokePaint, fillPaint, dashPattern);
-      case ResolvedCircle():
-        drawCircle(canvas, obj, strokePaint, fillPaint, dashPattern);
-      case ResolvedEllipse():
-        drawEllipse(canvas, obj, strokePaint, fillPaint, dashPattern);
-      case ResolvedArc():
-        drawArc(canvas, obj, strokePaint, dashPattern);
-      case ResolvedQuadratic():
-        drawQuadratic(canvas, obj, strokePaint, dashPattern);
-      case ResolvedCubic():
-        drawCubic(canvas, obj, strokePaint, dashPattern);
-      case ResolvedPath():
-        drawSegments(
-          canvas,
-          obj.segments,
-          obj.holes,
-          obj.closed,
-          strokePaint,
-          fillPaint,
-          dashPattern,
-        );
-      case ResolvedPolygon():
-        drawSegments(
-          canvas,
-          obj.segments,
-          obj.holes,
-          true,
-          strokePaint,
-          fillPaint,
-          dashPattern,
-        );
-      case ResolvedBoolean():
-        drawSegments(
-          canvas,
-          obj.segments,
-          obj.holes,
-          true,
-          strokePaint,
-          fillPaint,
-          dashPattern,
-        );
-      case ResolvedText():
-        drawText(canvas, obj, strokePaint.color);
-      case ResolvedDimension():
-        drawDimension(canvas, obj, strokePaint.color);
-      case ResolvedAnnotation():
-        drawAnnotation(canvas, obj, strokePaint.color);
-      case ResolvedClone():
-        final targetObj = objectLookup[obj.of];
-        if (targetObj != null && targetObj.meta.visible) {
-          final mergedMeta = Meta(
-            visible: obj.meta.visible && targetObj.meta.visible,
-            stroke: obj.meta.stroke ?? targetObj.meta.stroke,
-            fill: obj.meta.fill ?? targetObj.meta.fill,
-            strokeWidth: obj.meta.strokeWidth ?? targetObj.meta.strokeWidth,
-            opacity:
-                (obj.meta.opacity != null && targetObj.meta.opacity != null)
-                ? obj.meta.opacity! * targetObj.meta.opacity!
-                : (obj.meta.opacity ?? targetObj.meta.opacity),
-            role: obj.meta.role != 'final'
-                ? obj.meta.role
-                : targetObj.meta.role,
-            dash: obj.meta.dash ?? targetObj.meta.dash,
-          );
-          _drawObjectGeometry(
-            canvas,
-            targetObj,
-            getPaintForMeta(mergedMeta, isFill: false),
-            getPaintForMeta(mergedMeta, isFill: true),
-            getDashPatternForMeta(mergedMeta),
-          );
-        }
       default:
         break;
     }
@@ -633,81 +540,6 @@ class CanvasPainter extends CustomPainter {
     }
 
     canvas.restore();
-  }
-
-  /// Merender hanya geometri dari sebuah object (tanpa transform),
-  /// digunakan oleh clone untuk me-render target di konteks transform clone.
-  void _drawObjectGeometry(
-    Canvas canvas,
-    ResolvedObject obj,
-    Paint strokePaint,
-    Paint fillPaint,
-    List<double>? dashPattern,
-  ) {
-    switch (obj) {
-      case ResolvedPoint():
-        drawPoint(canvas, obj, strokePaint);
-      case ResolvedLine():
-        drawLine(canvas, obj, strokePaint, dashPattern ?? const []);
-      case ResolvedRect():
-        drawRect(canvas, obj, strokePaint, fillPaint, dashPattern ?? const []);
-      case ResolvedCircle():
-        drawCircle(
-          canvas,
-          obj,
-          strokePaint,
-          fillPaint,
-          dashPattern ?? const [],
-        );
-      case ResolvedEllipse():
-        drawEllipse(
-          canvas,
-          obj,
-          strokePaint,
-          fillPaint,
-          dashPattern ?? const [],
-        );
-      case ResolvedArc():
-        drawArc(canvas, obj, strokePaint, dashPattern ?? const []);
-      case ResolvedQuadratic():
-        drawQuadratic(canvas, obj, strokePaint, dashPattern ?? const []);
-      case ResolvedCubic():
-        drawCubic(canvas, obj, strokePaint, dashPattern ?? const []);
-      case ResolvedPath():
-        drawSegments(
-          canvas,
-          obj.segments,
-          obj.holes,
-          obj.closed,
-          strokePaint,
-          fillPaint,
-          dashPattern ?? const [],
-        );
-      case ResolvedPolygon():
-        drawSegments(
-          canvas,
-          obj.segments,
-          obj.holes,
-          true,
-          strokePaint,
-          fillPaint,
-          dashPattern ?? const [],
-        );
-      case ResolvedBoolean():
-        drawSegments(
-          canvas,
-          obj.segments,
-          obj.holes,
-          true,
-          strokePaint,
-          fillPaint,
-          dashPattern ?? const [],
-        );
-      case ResolvedText():
-        drawText(canvas, obj, strokePaint.color);
-      default:
-        break;
-    }
   }
 
   void _paintOverlay(Canvas canvas, Size size) {
@@ -940,11 +772,10 @@ class CanvasPainter extends CustomPainter {
         canvas.translate(-origin.x, -origin.y);
       case MirrorOp(:final axis, :final origin):
         canvas.translate(origin.x, origin.y);
-        if (axis.toLowerCase() == 'x') {
-          canvas.scale(1.0, -1.0);
-        } else {
-          canvas.scale(-1.0, 1.0);
-        }
+        canvas.scale(
+          axis == 'x' || axis == 'both' ? -1.0 : 1.0,
+          axis == 'y' || axis == 'both' ? -1.0 : 1.0,
+        );
         canvas.translate(-origin.x, -origin.y);
     }
   }

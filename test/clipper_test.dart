@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:clipper2/clipper2.dart';
 import 'package:relgeo_flutter/relgeo_flutter.dart';
@@ -70,7 +72,10 @@ void main() {
     final normalizedCircle = normalizeClosedShape(circle);
 
     expect(normalizedRect.outer.length, equals(4));
-    expect(normalizedCircle.outer.length, equals(64));
+    expect(normalizedCircle.outer.length, greaterThan(64));
+    final circleSagitta =
+        60 * (1 - math.cos(math.pi / normalizedCircle.outer.length));
+    expect(circleSagitta, lessThanOrEqualTo(0.01));
 
     final engine = ClipperBooleanEngine();
 
@@ -92,6 +97,19 @@ void main() {
     final unionResult = engine.union([normalizedRect, normalizedSmallCircle]);
     expect(unionResult.length, equals(1)); // Merged into 1 shape
     expect(unionResult.first.outer.length, greaterThan(4));
+
+    final scaledCircle = ResolvedCircle(
+      id: 'scaled-circle',
+      meta: Meta(),
+      cx: 0,
+      cy: 0,
+      radius: 10,
+      transforms: [ScaleOp(4, 4, (x: 0, y: 0))],
+    );
+    final scaledOutline = normalizeClosedShape(scaledCircle);
+    final scaledSagitta =
+        40 * (1 - math.cos(math.pi / scaledOutline.outer.length));
+    expect(scaledSagitta, lessThanOrEqualTo(0.01));
   });
 
   test('resolveBoolean integration test with placement and multiple shapes', () {
@@ -102,7 +120,7 @@ void main() {
       parentMap: {},
       mode: 'editor',
       textMetrics: TextMetricsProvider(),
-      doc: {},
+      doc: {'version': 0.5},
     );
 
     // base circle at 50,50 with radius 40
@@ -138,14 +156,17 @@ void main() {
     ctx.objects['cutter_rect2'] = cutterRect2;
 
     // resolveBoolean Subtract
-    final resolvedBoolean = resolveBoolean('shape_subtract', {
-      'operation': 'subtract',
-      'base': 'base_circle',
-      'tools': ['cutter_rect', 'cutter_rect2'],
-      'place': {
-        'topLeft': [0, 0],
-      },
-    }, ctx);
+    final resolvedBoolean =
+        resolveBoolean('shape_subtract', {
+              'operation': 'subtract',
+              'base': 'base_circle',
+              'tools': ['cutter_rect', 'cutter_rect2'],
+              'result': {'mode': 'single'},
+              'place': {
+                'topLeft': [0, 0],
+              },
+            }, ctx)
+            as ResolvedBoolean;
 
     expect(resolvedBoolean, isNotNull);
     expect(resolvedBoolean.operation, equals('subtract'));
@@ -159,5 +180,97 @@ void main() {
     final bbox = calculateBoundingBox({'shape_subtract': resolvedBoolean});
     expect(bbox.x, closeTo(0.0, 1e-5));
     expect(bbox.y, closeTo(0.0, 1e-5));
+  });
+
+  test('hole topology uses the shared strict boundary tolerance', () {
+    Map<String, dynamic> document(double left) => {
+      'scene': {'unit': 'mm'},
+      'objects': {
+        'panel': {
+          'type': 'rect',
+          'size': [20, 20],
+          'holes': [
+            {
+              'type': 'polygon',
+              'points': [
+                [left, 5],
+                [5, 5],
+                [5, 10],
+                [left, 10],
+              ],
+            },
+          ],
+        },
+      },
+    };
+
+    for (final left in [0.0, 0.5e-7, 1e-7]) {
+      expect(
+        () => resolveGeometry(document(left)),
+        throwsA(
+          isA<SceneContractException>().having(
+            (error) => error.code,
+            'code',
+            'HOLE_OUTSIDE_BOUNDARY',
+          ),
+        ),
+        reason: 'distance $left is at or inside the 1e-7 tolerance',
+      );
+    }
+    expect(
+      () => resolveGeometry(document(2e-7)),
+      returnsNormally,
+      reason: 'a hole beyond the 1e-7 tolerance remains valid',
+    );
+  });
+
+  test('cubic Boolean flattening respects the adaptive deviation bound', () {
+    final path = ResolvedPath(
+      id: 'curved-path',
+      meta: Meta(),
+      closed: true,
+      segments: [
+        CubicSegment(0, 0, 0, 100, 100, 100, 100, 0),
+        LineSegment(100, 0, 100, -100),
+        LineSegment(100, -100, 0, -100),
+        LineSegment(0, -100, 0, 0),
+      ],
+    );
+    final outline = normalizeClosedShape(path).outer;
+    double pointSegmentDistance(Point2D point, Point2D start, Point2D end) {
+      final dx = end.x - start.x;
+      final dy = end.y - start.y;
+      final t =
+          (((point.x - start.x) * dx + (point.y - start.y) * dy) /
+                  (dx * dx + dy * dy))
+              .clamp(0.0, 1.0);
+      return math.sqrt(
+        math.pow(point.x - start.x - t * dx, 2) +
+            math.pow(point.y - start.y - t * dy, 2),
+      );
+    }
+
+    var maximumDeviation = 0.0;
+    for (var step = 0; step <= 2000; step++) {
+      final t = step / 2000;
+      final oneMinusT = 1 - t;
+      final point = (
+        x: 3 * oneMinusT * t * t * 100 + t * t * t * 100,
+        y: 3 * oneMinusT * oneMinusT * t * 100 + 3 * oneMinusT * t * t * 100,
+      );
+      var closest = double.infinity;
+      for (var index = 0; index < outline.length; index++) {
+        closest = math.min(
+          closest,
+          pointSegmentDistance(
+            point,
+            outline[index],
+            outline[(index + 1) % outline.length],
+          ),
+        );
+      }
+      maximumDeviation = math.max(maximumDeviation, closest);
+    }
+    expect(maximumDeviation, lessThanOrEqualTo(0.010001));
   });
 }
