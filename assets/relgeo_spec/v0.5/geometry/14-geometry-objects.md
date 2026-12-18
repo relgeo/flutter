@@ -360,6 +360,36 @@ objects:
 
 ---
 
+### Through Mode
+
+Circle dapat menentukan ukurannya dengan titik yang dilewati kelilingnya.
+`through` hanya dapat dipakai bersama `center`; radius dihitung sebagai jarak
+Euclidean dari `center` ke titik `through`.
+
+```rg
+objects:
+  circleByPoint:
+    type: circle
+    center: origin
+    through: edgePoint
+```
+
+Aturan mode Circle:
+
+1. tepat satu dari `radius` atau `through` wajib ditentukan;
+2. tepat satu dari `center` atau `place` wajib ditentukan;
+3. jika memakai `through`, `center` wajib dipakai dan `place` tidak didukung;
+4. `radius` authored dan radius hasil `through` harus finite dan strictly
+   positive;
+5. jika `center` dan `through` berimpit, resolver menghasilkan diagnostic
+   `INVALID_VALUE`.
+
+Kombinasi kedua sumber ukuran atau kedua sumber posisi adalah
+`OVER_CONSTRAINED`; jika keduanya tidak ada, gunakan `MISSING_REQUIRED_FIELD`.
+Kombinasi `place` dengan `through` menghasilkan `UNSUPPORTED_FEATURE`.
+
+---
+
 ### Properties
 
 #### center
@@ -374,9 +404,8 @@ point
 scalar-length
 ```
 
-`radius` harus finite dan strictly positive. Mode `through` juga harus
-menghasilkan radius positif; circle degenerate menghasilkan diagnostic
-`INVALID_VALUE` pada boundary resolver.
+`radius` harus finite dan strictly positive. Batas lengkap mode `through`
+didefinisikan pada subbagian [Through Mode](#through-mode).
 
 #### area
 
@@ -799,11 +828,47 @@ end
 
 Path merepresentasikan lintasan terbuka atau tertutup yang terdiri dari beberapa segmen.
 
-Path aktif v0.5 memiliki tiga mode authoring resmi:
+Path aktif v0.5 memiliki empat mode authoring resmi:
 
 1. `points`
 2. `segments`
 3. `join`
+4. `offset`
+
+### Offset Mode
+
+`offset` membuat sebuah `path` baru yang jalurnya sejajar dengan path atau
+polygon sumber:
+
+```rg
+objects:
+  allowance:
+    type: path
+    offset:
+      from: outline
+      distance: 1.5cm
+      side: outside
+```
+
+`offset` adalah mode authoring tersendiri dan tidak dapat digabung dengan
+`points`, `segments`, atau `join`. `from` wajib merujuk ke object bertipe
+`path` atau `polygon`; `distance` wajib finite dan tidak negatif. Jika `side`
+tidak ditulis, nilainya `left`. Nilai yang diterima adalah `left`, `right`,
+`inside`, dan `outside`.
+
+`left` dan `right` memilih sisi relatif terhadap arah lintasan sumber.
+`inside` dan `outside` memilih sisi interior atau eksterior untuk sumber
+tertutup dan tidak bergantung pada winding sumber. Untuk lintasan terbuka,
+gunakan `left` atau `right`; interior dan eksterior tidak didefinisikan.
+Offset menghasilkan path dari geometri sumber yang telah di-resolve; segmen
+melengkung diaproksimasi menjadi polyline secara deterministik sebelum offset
+dihitung. Offset bukan operasi penebalan yang menghasilkan dua batas dinding.
+
+Input atau hasil offset yang tidak valid, termasuk self-intersection yang
+terdeteksi pada source tertutup maupun hasil tertutup, menghasilkan diagnostic
+geometri (`SELF_INTERSECTING_PATH` atau `INVALID_OFFSET`, sesuai penyebab).
+Detail sampling kurva dan strategi miter adalah detail implementasi, bukan
+jaminan ukuran sampling lintas consumer.
 
 ---
 

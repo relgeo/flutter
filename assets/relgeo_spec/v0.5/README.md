@@ -23,8 +23,9 @@ Status versioning:
 
 1. `id/` adalah spec lengkap yang aktif untuk implementasi saat ini
 2. versi aktif yang direpresentasikan pohon ini adalah `RelGeo DSL v0.5`
-3. delta yang belum diserap ke pohon ini belum menjadi bagian dari source of truth implementasi
-4. field dokumen `version`, jika dihilangkan, boleh diasumsikan sebagai versi spec aktif yang diimplementasikan runtime saat itu
+3. kontrak versi aktif bersifat kumulatif: baseline bahasa ditambah seluruh delta sampai dan termasuk versi aktif, kecuali delta berikutnya secara eksplisit mengubah atau mencabut kontrak sebelumnya
+4. delta setelah versi aktif—misalnya delta v0.6 ketika spec aktif masih v0.5—belum menjadi kontrak aktif
+5. field dokumen `version`, jika dihilangkan, boleh diasumsikan sebagai versi spec aktif yang diimplementasikan runtime saat itu
 
 ---
 

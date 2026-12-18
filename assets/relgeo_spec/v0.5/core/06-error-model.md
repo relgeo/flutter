@@ -110,14 +110,14 @@ Error yang terjadi saat membangun geometri dari relasi yang diberikan.
 | `INVALID_CLOSED_SHAPE` | Input pada closed-shape boundary tidak bertipe/berdimensi valid atau menghasilkan ring degenerate |
 | `TANGENT_NOT_FOUND` | Tidak ada solusi garis singgung yang valid |
 | `DEGENERATE_ARC` | Busur tidak valid (3 titik segaris pada mode 3-point) |
-| `SELF_INTERSECTING_PATH` | Path memotong dirinya sendiri (kritikal untuk offset) |
+| `SELF_INTERSECTING_PATH` | Kontur memotong, menyentuh di luar ujung bersama sisi berurutan, atau overlap dengan dirinya sendiri. Pada operand Boolean, berlaku bagi outer ring dan setiap hole dari semua jenis ClosedShape; diagnostic menunjuk `objects.<id>` operand. Kode ini juga dapat dipakai oleh operasi path modifier seperti offset. |
 | `INVALID_CORNER_OPERATION` | Radius fillet/chamfer melebihi panjang segmen yang tersedia |
 | `INVALID_JOIN_TARGET` | Item pada `path.join` bukan target lintasan yang valid |
 | `INVALID_CLOSE_WITH` | `closeWith` dipakai pada mode/context path yang tidak valid |
 | `INVALID_BOOLEAN_OPERATION` | Nama operasi Boolean atau struktur operand tidak sesuai kontrak aktif |
-| `BOOLEAN_EMPTY_RESULT` | Operasi Boolean tidak menghasilkan area/ring yang valid pada mode strict |
+| `BOOLEAN_EMPTY_RESULT` | Operasi Boolean tidak menghasilkan island ketika `result.mode: single` diminta |
 | `BOOLEAN_FAILED` | Engine Boolean gagal membangun hasil dan penyebab tidak memiliki kode yang lebih spesifik |
-| `BOOLEAN_MULTIPART_RESULT` | Operasi Boolean menghasilkan lebih dari satu island ketika `result.mode: single` diminta |
+| `BOOLEAN_MULTIPART_RESULT` | Perilaku legacy sebelum amendemen Boolean v0.5; kontrak v0.5 aktif memilih island melalui `result.pick` dan tidak menggunakannya hanya karena hasil `single` memiliki beberapa island |
 | `TURTLE_HEADING_UNAVAILABLE` | Segment `line` relatif memakai `turn` atau `forward` tanpa heading awal yang valid |
 | `INVALID_TURTLE_FORWARD` | Nilai `forward` pada relative line segment tidak valid |
 | `INVALID_TURTLE_TURN` | Nilai `turn` pada relative line segment tidak valid |
@@ -224,7 +224,7 @@ Fase-fase ini tidak harus diekspos sebagai API terpisah, tetapi hasil akhirnya h
 | Kode | Kondisi |
 |------|---------|
 | `INVALID_HOLE_SHAPE` | Object di dalam `holes` bukan ClosedShape |
-| `HOLE_OUTSIDE_BOUNDARY` | Lubang berada di luar atau melewati batas bentuk penampung |
+| `HOLE_OUTSIDE_BOUNDARY` | Lubang berada di luar, melewati, atau menyentuh batas bentuk penampung; hole harus sepenuhnya berada di bagian dalam |
 | `HOLE_OVERLAP` | Dua lubang saling tumpang tindih |
 
 ---
