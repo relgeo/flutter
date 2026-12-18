@@ -186,6 +186,189 @@ void main() {
   });
 
   test(
+    'RenderedView SVG export writes physical meter dimensions and stays transparent',
+    () {
+      final scene = ResolvedScene(
+        unit: LengthUnit.m,
+        scale: '1:4',
+        scaleFactor: 0.25,
+        scaleExplicit: true,
+        width: 0.3,
+        height: 0.2,
+        widthExplicit: true,
+        heightExplicit: true,
+        objects: {
+          'wall': ResolvedLine(
+            id: 'wall',
+            meta: Meta(),
+            x1: 0,
+            y1: 0,
+            x2: 0.2,
+            y2: 0.1,
+          ),
+        },
+        parameters: const {},
+        values: const {},
+        bbox: const BoundingBox(x: 0, y: 0, width: 0.2, height: 0.1),
+      );
+
+      final svg = SvgExporter.generateSVG(scene);
+      expect(svg, contains('width="300.0mm" height="200.0mm"'));
+      expect(svg, contains('scale(0.25)'));
+      expect(svg, isNot(contains('fill="#0F172A"')));
+      expect(svg, isNot(contains('width="100%" height="100%"')));
+    },
+  );
+
+  test(
+    'RenderedView SVG export serializes inch dimensions with the SVG `in` unit',
+    () {
+      final scene = ResolvedScene(
+        unit: LengthUnit.ip,
+        width: 2,
+        height: 1,
+        widthExplicit: true,
+        heightExplicit: true,
+        objects: {
+          'wall': ResolvedLine(
+            id: 'wall',
+            meta: Meta(),
+            x1: 0,
+            y1: 0,
+            x2: 2,
+            y2: 1,
+          ),
+        },
+        parameters: const {},
+        values: const {},
+        bbox: const BoundingBox(x: 0, y: 0, width: 2, height: 1),
+      );
+
+      final svg = SvgExporter.generateSVG(scene);
+
+      expect(svg, contains('width="2.0in" height="1.0in"'));
+      expect(svg, isNot(contains('width="2.0ip"')));
+    },
+  );
+
+  test(
+    'RenderedView export keeps physical stroke widths across scene scales',
+    () {
+      ResolvedScene sceneAtScale(double scaleFactor) => ResolvedScene(
+        unit: LengthUnit.cm,
+        padding: 0,
+        scale: scaleFactor == 1 ? '1:1' : '1:4',
+        scaleFactor: scaleFactor,
+        scaleExplicit: true,
+        objects: {
+          'line': ResolvedLine(
+            id: 'line',
+            meta: Meta(),
+            x1: 0,
+            y1: 0,
+            x2: 100,
+            y2: 0,
+          ),
+        },
+        parameters: const {},
+        values: const {},
+        bbox: const BoundingBox(x: 0, y: 0, width: 100, height: 1),
+      );
+
+      String exportAtScale(double scaleFactor, double strokeWidth) =>
+          SvgExporter.generateSVG(
+            sceneAtScale(scaleFactor),
+            request: RenderRequest(
+              mode: RenderMode.renderedView,
+              export: ExportConfig(
+                style: ExportStyle(strokeWidth: strokeWidth),
+              ),
+            ),
+          );
+
+      final twoMmAtQuarterScale = exportAtScale(0.25, 2);
+      final twoMmAtFullScale = exportAtScale(1, 2);
+      final tenMmAtQuarterScale = exportAtScale(0.25, 10);
+      final tenMmAtFullScale = exportAtScale(1, 10);
+
+      for (final svg in [twoMmAtQuarterScale, twoMmAtFullScale]) {
+        expect(svg, contains('stroke-width="2mm"'));
+        expect(svg, contains('vector-effect="non-scaling-stroke"'));
+      }
+      for (final svg in [tenMmAtQuarterScale, tenMmAtFullScale]) {
+        expect(svg, contains('stroke-width="10mm"'));
+        expect(svg, contains('vector-effect="non-scaling-stroke"'));
+      }
+      expect(twoMmAtQuarterScale, contains('scale(0.25)'));
+      expect(twoMmAtFullScale, contains('scale(1.0)'));
+    },
+  );
+
+  test('RenderedView font fallback remains CSS pixels for scene text', () {
+    final scene = ResolvedScene(
+      unit: LengthUnit.cm,
+      padding: 0,
+      scale: '1:4',
+      scaleFactor: 0.25,
+      scaleExplicit: true,
+      objects: {
+        'label': ResolvedText(
+          id: 'label',
+          meta: Meta(),
+          x: 0,
+          y: 0,
+          width: 20,
+          height: 10,
+          content: 'Label',
+        ),
+      },
+      parameters: const {},
+      values: const {},
+      bbox: const BoundingBox(x: 0, y: 0, width: 20, height: 10),
+    );
+
+    final svg = SvgExporter.generateSVG(
+      scene,
+      request: const RenderRequest(
+        mode: RenderMode.renderedView,
+        export: ExportConfig(style: ExportStyle(fontSize: 10.667)),
+      ),
+    );
+
+    expect(svg, contains('font-size="42.668px"'));
+    expect(svg, contains('scale(0.25)'));
+  });
+
+  test(
+    'RenderedView export applies configured arrowhead size to annotation leaders',
+    () {
+      final annotation = ResolvedAnnotation(
+        id: 'callout',
+        meta: Meta(role: 'annotation'),
+        text: 'Note',
+        leader: (fromPoint: (x: 10.0, y: 10.0), toPoint: (x: 30.0, y: 10.0)),
+      );
+      final scene = ResolvedScene(
+        unit: LengthUnit.mm,
+        objects: {'callout': annotation},
+        parameters: const {},
+        values: const {},
+        bbox: const BoundingBox(x: 10, y: 10, width: 20, height: 10),
+      );
+
+      final svg = SvgExporter.generateSVG(
+        scene,
+        request: const RenderRequest(
+          export: ExportConfig(style: ExportStyle(arrowheadSize: 4)),
+        ),
+      );
+
+      expect(svg, contains('L 14.0 11.333333333333334'));
+      expect(svg, contains('L 14.0 8.666666666666666'));
+    },
+  );
+
+  test(
     'authored scene frame and scale take precedence over export defaults',
     () {
       final scene = ResolvedScene(
@@ -484,6 +667,24 @@ void main() {
       );
 
       final svg = SvgExporter.generateSVG(scene, sheetId: 'drawing1');
+      expect(svg, isNot(contains('fill="#f3f4f6"')));
+      final explicitlyBackedSvg = SvgExporter.generateSVG(
+        scene,
+        sheetId: 'drawing1',
+        request: const RenderRequest(export: ExportConfig(background: '#fff')),
+      );
+      expect(explicitlyBackedSvg, contains('fill="#fff"'));
+      final metadataSvg = SvgExporter.generateSVG(
+        scene,
+        sheetId: 'drawing1',
+        request: const RenderRequest(
+          export: ExportConfig(
+            metadata: {'title': 'Sheet <A>', 'description': 'Cut & fold'},
+          ),
+        ),
+      );
+      expect(metadataSvg, contains('<title>Sheet &lt;A&gt;</title>'));
+      expect(metadataSvg, contains('<desc>Cut &amp; fold</desc>'));
       expect(
         svg.contains(
           '<line x1="20.0" y1="20.0" x2="60.0" y2="40.0" stroke="#555555" stroke-width="0.5" vector-effect="non-scaling-stroke" />',
