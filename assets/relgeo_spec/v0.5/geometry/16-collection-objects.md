@@ -431,14 +431,134 @@ Boolean menghasilkan geometri baru dari operasi antar ClosedShape.
 
 ---
 
-### Supported Operations
+### Active Contract Boundary
 
-```txt
-union
-subtract
-intersect
-xor
-```
+Boolean v0.5 menerima ClosedShape dua dimensi: `rect`, `circle`, `ellipse`,
+`polygon`, `path` tertutup, hasil Boolean, dan `clone` yang merujuk ke salah satu
+bentuk tersebut. Hole yang valid merupakan bagian dari bentuk operand.
+`union`, `intersect`, dan `xor` menerima minimal dua referensi pada `shapes`;
+`subtract` menerima satu `base` dan minimal satu referensi pada `tools`.
+Operand terbuka atau bentuk yang tidak dapat dinormalisasi sebagai ClosedShape
+tidak valid.
+
+Setiap kontur yang menjadi operand Boolean wajib merupakan *simple ring* setelah
+resolusi dan normalisasi: ini berlaku pada outer ring dan setiap ring di
+`holes`, untuk semua jenis ClosedShape yang diterima di atas, termasuk hasil
+sampling `circle`, `ellipse`, dan closed `path`, hasil Boolean, serta `clone`
+setelah transform. Dua sisi kontur tidak boleh berpotongan, bersentuhan di luar
+ujung bersama milik sisi berurutan, atau overlap. Sisi berurutan boleh bertemu
+pada satu ujung bersama; keduanya tidak boleh berbalik arah lalu overlap pada
+panjang selain titik ujung tersebut. Aturan ini juga menolak pertemuan
+non-berurutan pada satu titik, meskipun tidak membentuk crossing yang tampak.
+
+Pemeriksaan dilakukan pada kontur hasil normalisasi yang benar-benar diberikan
+ke operasi Boolean. Jika satu kontur melanggar aturan ini, resolusi Boolean
+gagal dengan kode `SELF_INTERSECTING_PATH` pada path object operand
+`objects.<id>`; pelanggaran pada hole menunjuk path operand yang sama. Kode ini
+berlaku untuk setiap closed shape, bukan hanya object `path`. Batas numerik
+pemeriksaan mengikuti tolerance `modifier` yang dinyatakan pada Core 5.5;
+tolerance tersebut adalah kebijakan implementasi geometry, bukan epsilon DSL
+universal.
+
+Semua bagian kurva pada operand Boolean harus diaproksimasi menjadi segmen garis
+dengan subdivisi adaptif dan deterministik. Jarak Hausdorff maksimum antara
+kurva terselesaikan dan polyline hasil aproksimasi adalah `0.01 mm`, diukur
+setelah transformasi operand dan dikonversi ke unit koordinat scene. Batas ini
+berlaku pada circle, ellipse, arc, quadratic, cubic, serta kontur kurva di
+`holes`. Jumlah segmen adalah detail implementasi; batas deviasi adalah
+kontrak. Operasi Boolean didefinisikan terhadap polyline hasil aproksimasi,
+bukan terhadap kurva analitik eksak. `scene.scale`, `view.scale`, dan zoom
+presentasi tidak mengubah aproksimasi atau hasil operasi. TypeScript dan Flutter
+wajib memakai batas deviasi yang sama.
+
+Validasi relasi kontur memakai `booleanTopology` tolerance `1e-7` dalam unit
+koordinat scene, berdasarkan jarak Euclidean terpendek antarruas kontur. Jarak
+antarkontur yang tidak lebih besar dari tolerance ini diperlakukan sebagai
+sentuhan untuk validasi topology. Setiap hole harus berada
+sepenuhnya di dalam outer ring dan tidak boleh menyentuhnya; hole yang menyentuh
+atau melintasi batas gagal dengan `HOLE_OUTSIDE_BOUNDARY` pada path hole.
+Near-tangent yang berada dalam tolerance mengikuti perilaku exact tangent;
+jarak yang lebih besar diperlakukan sebagai terpisah. Sentuhan satu titik antara
+operand Boolean yang valid tetap menghasilkan island terpisah sebagaimana
+ditentukan oleh fixture 36.
+
+Untuk pembandingan floating-point, implementasi menambahkan toleransi pembulatan
+`min(2 × epsilon_binary64 × max(1, |koordinat ruas|), 0.01 × booleanTopology)`
+pada batas jarak. Nilai ini hanya dipakai untuk membandingkan jarak antarruas.
+
+Aturan hole juga berlaku pada hasil operasi. Jika hasil memiliki hole yang
+menyentuh outer boundary dalam tolerance tersebut, operasi gagal dengan
+`HOLE_OUTSIDE_BOUNDARY` pada object Boolean. Kontur yang terpisah menjadi
+beberapa area akibat beberapa titik sentuh direpresentasikan sebagai island
+terpisah. Pada hasil seperti `xor`, junction antarkontur harus dipisahkan
+menjadi batas area terisi sebelum validasi hole. Jika hole yang tersisa masih
+bersentuhan atau overlap dalam tolerance tersebut, hasil gagal dengan
+`HOLE_OVERLAP`.
+
+Operasi dengan beberapa operand memakai semantik himpunan n-ary berikut:
+
+- `union` menghasilkan gabungan semua operand pada `shapes`;
+- `intersect` menghasilkan area yang termasuk ke setiap operand pada `shapes`;
+- `xor` menghasilkan area yang termasuk ke jumlah operand ganjil pada `shapes`
+  (symmetric difference n-ary);
+- `subtract` menghasilkan `base` dikurangi gabungan semua operand pada `tools`.
+
+Urutan referensi di `shapes` maupun `tools` tidak mengubah hasil geometris.
+Untuk operasi yang komutatif, permutation operand juga tidak mengubah urutan
+island canonical.
+
+`result` dan `result.mode` bersifat opsional. Pada kontrak v0.5, mode default
+adalah `multi`; ia selalu menghasilkan `collection<ClosedShape>`, termasuk
+collection kosong atau berisi satu island. Island adalah outer ring terpisah
+secara topologis; hole tidak dihitung sebagai island. Collection kosong adalah
+hasil yang sah. Akses ke item yang tidak ada mengikuti aturan collection access
+umum.
+
+`result.mode: single` memilih satu island dan menghasilkan `ClosedShape` di
+bawah ID object Boolean. Jika terdapat beberapa island, `result.pick` memilih
+island; default-nya `first`. Nilai yang diterima adalah `first`, `last`, atau
+ekspresi integer finite. Integer non-negatif memakai indeks mulai nol; integer
+negatif dihitung dari akhir (`-1` adalah item terakhir). Indeks ini tidak
+mengubah aturan indexing collection umum. `pick` hanya valid jika mode secara
+eksplisit `single`; karena default mode adalah `multi`, menulis `pick` tanpa
+`mode: single` merupakan `INVALID_VALUE`.
+
+Jika `single` tidak menghasilkan island, resolusi gagal dengan
+`BOOLEAN_EMPTY_RESULT`. Pick yang tidak resolve menjadi integer finite atau
+digunakan bersama mode `multi` menghasilkan `INVALID_VALUE`. Pick di luar
+rentang hasil menghasilkan `INVALID_COLLECTION_ACCESS`. Mode dan bentuk pick
+divalidasi sebelum operasi; setelah pick valid, hasil kosong menghasilkan
+`BOOLEAN_EMPTY_RESULT` sebelum pemeriksaan rentang indeks. Banyak island pada
+mode `single` tidak dengan sendirinya menghasilkan
+`BOOLEAN_MULTIPART_RESULT`; island dipilih menurut urutan canonical hasil.
+
+Hasil harus mempertahankan outer ring dan hole. Urutan island canonical dan
+deterministik lintas consumer karena urutan itu dipakai oleh `pick`. Operasi
+Boolean bekerja atas koordinat geometri hasil resolve; `scene.scale` dan
+`view.scale` tidak mengubah topology maupun hasil Boolean. Batas validitas
+topology, penanganan input degeneratif, serta toleransi dan aproksimasi curve
+ditetapkan bersama fixture conformance aktif; engine tidak boleh diam-diam
+mengklaim parity yang belum dibuktikan.
+
+### Urutan Canonical Island
+
+Sebelum hasil Boolean dijadikan collection, setiap ring dinormalisasi winding
+dan titik awalnya: outer ring `ccw`, hole `cw`, dan titik pertama adalah titik
+minimum secara leksikografis (`x`, lalu `y`). Untuk pengurutan, setiap koordinat
+diubah menjadi kunci `floor(value * 1_000_000 + 0.5)` dalam unit koordinat scene.
+Kunci ini mengatasi perbedaan pembulatan engine tanpa mengubah koordinat
+geometri hasil. Jika dua titik memiliki kunci sama, bandingkan titik berikutnya
+dalam ring. Hole diurutkan dengan pembanding
+ring yang sama. Island kemudian diurutkan dengan membandingkan seluruh titik
+outer ring satu per satu (`x`, lalu `y`); jika seluruh titik yang sama pada
+panjang bersama identik, ring yang lebih pendek lebih dahulu. Jika outer ring
+identik, bandingkan ring-hole berurutan dengan aturan yang sama; jika seluruh
+hole bersama identik, island dengan jumlah hole lebih sedikit lebih dahulu.
+Urutan ini berlaku untuk `collection` dan menjadi dasar `result.pick`; urutan
+enumerasi engine tidak menjadi kontrak.
+
+Fixture 37 mengunci invariansi urutan untuk permutation operand pada
+`intersect`, `xor`, dan `subtract.tools` di TypeScript dan Flutter.
 
 ---
 
@@ -450,41 +570,37 @@ objects:
     type: boolean
 
     operation: subtract
-
     base: panel
-
-    tools:
-      - hole1
-      - hole2
+    tools: [hole1, hole2]
 ```
 
 ---
 
 ### Result Modes
 
-#### Single
-
-```rg
-result:
-  mode: single
-```
-
-Menghasilkan satu ClosedShape.
-
----
-
-#### Multi
+#### Multi (default)
 
 ```rg
 result:
   mode: multi
 ```
 
-Menghasilkan:
+Menghasilkan `collection<ClosedShape>`, termasuk bila hasilnya kosong atau
+hanya satu island.
 
-```txt
-collection<ClosedShape>
+---
+
+#### Single
+
+```rg
+result:
+  mode: single
+  pick: first
 ```
+
+Menghasilkan satu ClosedShape. `pick` boleh bernilai `first`, `last`, atau
+ekspresi integer finite; default-nya `first`. Integer positif memakai indeks
+mulai nol dan integer negatif dihitung dari akhir.
 
 ---
 

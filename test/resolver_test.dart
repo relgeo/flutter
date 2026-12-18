@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:relgeo_flutter/relgeo_flutter.dart';
 
 import 'support/shared_fixture.dart';
+import 'support/semantic_projection.dart';
 
 class _CustomTextMetricsProvider extends TextMetricsProvider {
   @override
@@ -64,6 +65,411 @@ void main() {
       expect(circle.cy, equals(40.0));
       expect(circle.radius, equals(25.0));
     });
+
+    test('circle through mode resolves radius and enforces its contract', () {
+      final scene = resolveGeometry({
+        'scene': {'unit': 'mm'},
+        'objects': {
+          'center': {
+            'type': 'point',
+            'at': [2, 3],
+          },
+          'edge': {
+            'type': 'point',
+            'at': [5, 7],
+          },
+          'circle': {'type': 'circle', 'center': 'center', 'through': 'edge'},
+        },
+      });
+      final circle = scene.objects['circle'] as ResolvedCircle;
+      expect(circle.cx, equals(2.0));
+      expect(circle.cy, equals(3.0));
+      expect(circle.radius, equals(5.0));
+
+      final invalidCases = <(Map<String, dynamic>, String, String)>[
+        (
+          {
+            'type': 'circle',
+            'center': [0, 0],
+            'radius': 2,
+            'through': [2, 0],
+          },
+          'OVER_CONSTRAINED',
+          'objects.circle',
+        ),
+        (
+          {
+            'type': 'circle',
+            'center': [0, 0],
+            'place': {
+              'center': [0, 0],
+            },
+            'radius': 2,
+          },
+          'OVER_CONSTRAINED',
+          'objects.circle',
+        ),
+        (
+          {'type': 'circle', 'radius': 2},
+          'MISSING_REQUIRED_FIELD',
+          'objects.circle',
+        ),
+        (
+          {
+            'type': 'circle',
+            'center': [0, 0],
+          },
+          'MISSING_REQUIRED_FIELD',
+          'objects.circle',
+        ),
+        (
+          {
+            'type': 'circle',
+            'place': {
+              'center': [0, 0],
+            },
+            'through': [2, 0],
+          },
+          'UNSUPPORTED_FEATURE',
+          'objects.circle',
+        ),
+        (
+          {
+            'type': 'circle',
+            'center': [0, 0],
+            'through': [0, 0],
+          },
+          'INVALID_VALUE',
+          'objects.circle.radius',
+        ),
+      ];
+
+      for (final (circleDef, code, path) in invalidCases) {
+        expect(
+          () => resolveGeometry({
+            'objects': {'circle': circleDef},
+          }),
+          throwsA(
+            isA<SceneContractException>()
+                .having((error) => error.code, 'code', code)
+                .having((error) => error.path, 'path', path),
+          ),
+        );
+      }
+    });
+
+    test(
+      'v0.5 Boolean results default to canonical collections and support pick',
+      () {
+        final doc = {
+          'version': 0.5,
+          'objects': {
+            'left': {
+              'type': 'rect',
+              'size': [10, 10],
+              'place': {'left': 0, 'top': 0},
+            },
+            'right': {
+              'type': 'rect',
+              'size': [10, 10],
+              'place': {'left': 5, 'top': 0},
+            },
+            'far': {
+              'type': 'rect',
+              'size': [10, 10],
+              'place': {'left': 40, 'top': 0},
+            },
+            'symmetricDifference': {
+              'type': 'boolean',
+              'operation': 'xor',
+              'shapes': ['left', 'right'],
+            },
+            'empty': {
+              'type': 'boolean',
+              'operation': 'intersect',
+              'shapes': ['left', 'far'],
+            },
+            'defaultPick': {
+              'type': 'boolean',
+              'operation': 'xor',
+              'shapes': ['left', 'right'],
+              'result': {'mode': 'single', 'pick': -1},
+            },
+            'firstWord': {
+              'type': 'boolean',
+              'operation': 'xor',
+              'shapes': ['left', 'right'],
+              'result': {'mode': 'single', 'pick': 'first'},
+            },
+            'firstIndex': {
+              'type': 'boolean',
+              'operation': 'xor',
+              'shapes': ['left', 'right'],
+              'result': {'mode': 'single', 'pick': 0},
+            },
+            'firstNegativeIndex': {
+              'type': 'boolean',
+              'operation': 'xor',
+              'shapes': ['left', 'right'],
+              'result': {'mode': 'single', 'pick': -2},
+            },
+            'lastWord': {
+              'type': 'boolean',
+              'operation': 'xor',
+              'shapes': ['left', 'right'],
+              'result': {'mode': 'single', 'pick': 'last'},
+            },
+            'secondIndex': {
+              'type': 'boolean',
+              'operation': 'xor',
+              'shapes': ['left', 'right'],
+              'result': {'mode': 'single', 'pick': 1},
+            },
+            'lastNegativeIndex': {
+              'type': 'boolean',
+              'operation': 'xor',
+              'shapes': ['left', 'right'],
+              'result': {'mode': 'single', 'pick': -1},
+            },
+          },
+        };
+
+        final scene = resolveGeometry(doc);
+        final difference =
+            scene.objects['symmetricDifference'] as ResolvedCollection;
+        final empty = scene.objects['empty'] as ResolvedCollection;
+        final picks = <String, ResolvedBoolean>{
+          for (final id in [
+            'defaultPick',
+            'firstWord',
+            'firstIndex',
+            'firstNegativeIndex',
+            'lastWord',
+            'secondIndex',
+            'lastNegativeIndex',
+          ])
+            id: scene.objects[id] as ResolvedBoolean,
+        };
+        final firstIsland =
+            scene.objects[difference.children.first] as ResolvedBoolean;
+        final lastIsland =
+            scene.objects[difference.children.last] as ResolvedBoolean;
+        expect(difference.children, [
+          'symmetricDifference[0]',
+          'symmetricDifference[1]',
+        ]);
+        expect(empty.children, isEmpty);
+        expect(picks['firstWord']!.points, firstIsland.points);
+        expect(picks['firstIndex']!.points, firstIsland.points);
+        expect(picks['firstNegativeIndex']!.points, firstIsland.points);
+        expect(picks['defaultPick']!.points, lastIsland.points);
+        expect(picks['lastWord']!.points, lastIsland.points);
+        expect(picks['secondIndex']!.points, lastIsland.points);
+        expect(picks['lastNegativeIndex']!.points, lastIsland.points);
+      },
+    );
+
+    test(
+      'resolves every closed-shape family pair for each v0.5 Boolean operation',
+      () {
+        const families = ['rect', 'circle', 'ellipse', 'polygon', 'path'];
+        final objects = <String, dynamic>{};
+        for (final side in ['base', 'tool']) {
+          final offsetX = side == 'base' ? 0.0 : 4.0;
+          for (final family in families) {
+            final id = '${side}_$family';
+            objects[id] = switch (family) {
+              'rect' => {
+                'type': 'rect',
+                'size': [20, 20],
+                'place': {
+                  'topLeft': [offsetX - 10, -10],
+                },
+              },
+              'circle' => {
+                'type': 'circle',
+                'center': [offsetX, 0],
+                'radius': 10,
+              },
+              'ellipse' => {
+                'type': 'ellipse',
+                'center': [offsetX, 0],
+                'rx': 10,
+                'ry': 8,
+              },
+              'polygon' => {
+                'type': 'polygon',
+                'points': [
+                  [offsetX - 10, -8],
+                  [offsetX + 10, -8],
+                  [offsetX + 10, 8],
+                  [offsetX - 10, 8],
+                ],
+              },
+              'path' => {
+                'type': 'path',
+                'closed': true,
+                'segments': [
+                  {
+                    'line': {
+                      'from': [offsetX - 10, -8],
+                      'to': [offsetX + 10, -8],
+                    },
+                  },
+                  {
+                    'line': {
+                      'from': [offsetX + 10, -8],
+                      'to': [offsetX + 10, 8],
+                    },
+                  },
+                  {
+                    'line': {
+                      'from': [offsetX + 10, 8],
+                      'to': [offsetX - 10, 8],
+                    },
+                  },
+                  {
+                    'line': {
+                      'from': [offsetX - 10, 8],
+                      'to': [offsetX - 10, -8],
+                    },
+                  },
+                ],
+              },
+              _ => throw StateError('Unknown closed shape family: $family'),
+            };
+          }
+        }
+
+        const commutative = ['union', 'intersect', 'xor'];
+        for (final operation in commutative) {
+          for (final baseFamily in families) {
+            for (final toolFamily in families) {
+              objects['${operation}_${baseFamily}_$toolFamily'] = {
+                'type': 'boolean',
+                'operation': operation,
+                'shapes': ['base_$baseFamily', 'tool_$toolFamily'],
+              };
+            }
+          }
+        }
+        for (final baseFamily in families) {
+          for (final toolFamily in families) {
+            objects['subtract_${baseFamily}_$toolFamily'] = {
+              'type': 'boolean',
+              'operation': 'subtract',
+              'base': 'base_$baseFamily',
+              'tools': ['tool_$toolFamily'],
+            };
+          }
+        }
+
+        final document = {
+          'version': 0.5,
+          'scene': {'unit': 'mm'},
+          'objects': objects,
+        };
+        final resolved = resolveGeometry(document);
+        for (final operation in [...commutative, 'subtract']) {
+          for (final baseFamily in families) {
+            for (final toolFamily in families) {
+              final result =
+                  resolved.objects['${operation}_${baseFamily}_$toolFamily'];
+              expect(
+                result,
+                isA<ResolvedCollection>(),
+                reason: '$operation: $baseFamily × $toolFamily',
+              );
+              expect(
+                (result as ResolvedCollection).children,
+                isNotEmpty,
+                reason: '$operation: $baseFamily × $toolFamily overlaps',
+              );
+            }
+          }
+        }
+
+        final baseline = projectScene(resolved);
+        for (var replay = 0; replay < 10; replay += 1) {
+          expectCanonicalSemanticEqual(
+            baseline,
+            projectScene(resolveGeometry(document)),
+          );
+        }
+      },
+    );
+
+    test(
+      'v0.5 Boolean contract rejects bad cardinality, pick, and empty single',
+      () {
+        final cases = <(Map<String, dynamic>, String, String)>[
+          (
+            {
+              'type': 'boolean',
+              'operation': 'union',
+              'shapes': ['shape'],
+            },
+            'INVALID_BOOLEAN_OPERATION',
+            'objects.result.shapes',
+          ),
+          (
+            {
+              'type': 'boolean',
+              'operation': 'union',
+              'shapes': ['shape', 'shape'],
+              'result': {'mode': 'multi', 'pick': 0},
+            },
+            'INVALID_VALUE',
+            'objects.result.result.pick',
+          ),
+          (
+            {
+              'type': 'boolean',
+              'operation': 'intersect',
+              'shapes': ['shape', 'far'],
+              'result': {'mode': 'single'},
+            },
+            'BOOLEAN_EMPTY_RESULT',
+            'objects.result',
+          ),
+          (
+            {
+              'type': 'boolean',
+              'operation': 'union',
+              'shapes': ['shape', 'far'],
+              'result': {'mode': 'single', 'pick': 4},
+            },
+            'INVALID_COLLECTION_ACCESS',
+            'objects.result.result.pick',
+          ),
+        ];
+
+        for (final (booleanDef, code, path) in cases) {
+          expect(
+            () => resolveGeometry({
+              'version': 0.5,
+              'objects': {
+                'shape': {
+                  'type': 'rect',
+                  'size': [10, 10],
+                },
+                'far': {
+                  'type': 'rect',
+                  'size': [10, 10],
+                  'place': {'left': 30, 'top': 0},
+                },
+                'result': booleanDef,
+              },
+            }),
+            throwsA(
+              isA<SceneContractException>()
+                  .having((error) => error.code, 'code', code)
+                  .having((error) => error.path, 'path', path),
+            ),
+          );
+        }
+      },
+    );
 
     test('Legacy v0.4 text fallback metrics retain baseline defaults', () {
       final doc = {
@@ -398,8 +804,10 @@ void main() {
       expect(scene.objects.containsKey('p1'), isTrue);
 
       final rect = scene.objects['rect1'] as ResolvedRect;
-      expect(rect.x, equals(10.0)); // translation applied to x/y of rect
-      expect(rect.y, equals(20.0));
+      // Geometry stays local; the translation is a post-geometry transform.
+      expect(rect.x, equals(0.0));
+      expect(rect.y, equals(0.0));
+      expect(rect.transforms.single, isA<TranslateOp>());
 
       final p1 = scene.objects['p1'] as ResolvedPoint;
       // rect1.center (raw) = (50, 25). With TranslateOp(10, 20), p1 = (60, 45).

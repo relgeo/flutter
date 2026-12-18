@@ -300,5 +300,22 @@ bool _isDegenerateLine(Map<String, dynamic> segment) {
 }
 
 String _pathSignature(List<Map<String, dynamic>> segments) {
-  return segments.map((segment) => segment.toString()).join('|');
+  // TS preserves full doubles while ClipperD returns coordinates at its
+  // configured precision. Canonicalize direction/rotation from shared
+  // six-decimal coordinates so harmless engine rounding cannot select a
+  // different starting edge.
+  return segments
+      .map(
+        (segment) => [
+          segment['type'],
+          for (final key in ['x1', 'y1', 'x2', 'y2'])
+            _canonicalNumber(segment[key] as num),
+        ].join(':'),
+      )
+      .join('|');
+}
+
+String _canonicalNumber(num value) {
+  final number = value.toDouble();
+  return (number.abs() < 0.0000005 ? 0.0 : number).toStringAsFixed(6);
 }

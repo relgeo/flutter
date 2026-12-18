@@ -45,9 +45,14 @@ class SceneContractException implements Exception {
   final String code;
   final String path;
   final String message;
-  String get phase => 'validate';
+  final String phase;
 
-  const SceneContractException(this.code, this.path, this.message);
+  const SceneContractException(
+    this.code,
+    this.path,
+    this.message, {
+    this.phase = 'validate',
+  });
 
   @override
   String toString() => '$code at $path: $message';
@@ -1093,10 +1098,14 @@ PlacementTransformResult applyObjectPlacementAndTransform(
 
     if (type == 'translate') {
       if (val is List && val.length >= 2) {
-        dx += (normalizeUnit(evaluator.evaluate(val[0]), ctx.targetUnit) as num)
-            .toDouble();
-        dy += (normalizeUnit(evaluator.evaluate(val[1]), ctx.targetUnit) as num)
-            .toDouble();
+        resolvedPipeline.add(
+          TranslateOp(
+            (normalizeUnit(evaluator.evaluate(val[0]), ctx.targetUnit) as num)
+                .toDouble(),
+            (normalizeUnit(evaluator.evaluate(val[1]), ctx.targetUnit) as num)
+                .toDouble(),
+          ),
+        );
       }
     } else if (type == 'rotate') {
       dynamic angleExpr = val;
@@ -1171,6 +1180,13 @@ PlacementTransformResult applyObjectPlacementAndTransform(
       resolvedPipeline.add(MirrorOp(axis.toString(), origin));
     }
   }
+
+  // Geometry 15.5 executes authored transforms in written order. Resolved
+  // transforms use SVG matrix order, which applies right to left.
+  final orderedTransforms = resolvedPipeline.reversed.toList();
+  resolvedPipeline
+    ..clear()
+    ..addAll(orderedTransforms);
 
   // Handle penempatan berbasis 'on' (oriented frame)
   ResolvedTransformOp? orientedRotation;
@@ -1321,7 +1337,11 @@ List<ResolvedHole>? resolveHolesProperty(
           for (final childId in resolvedHole.children) {
             final childObj = ctx.objects[childId];
             if (childObj != null) {
-              final normalized = normalizeClosedShape(childObj, ctx.objects);
+              final normalized = normalizeClosedShape(
+                childObj,
+                ctx.objects,
+                _booleanCurveTolerance(ctx),
+              );
               final childHoleSegs = polyToSegments(normalized.outer);
               if (childHoleSegs.isNotEmpty) {
                 resolvedHolesResult.add(ResolvedHole(childHoleSegs));
@@ -1330,7 +1350,11 @@ List<ResolvedHole>? resolveHolesProperty(
           }
           continue;
         } else {
-          final normalized = normalizeClosedShape(resolvedHole, ctx.objects);
+          final normalized = normalizeClosedShape(
+            resolvedHole,
+            ctx.objects,
+            _booleanCurveTolerance(ctx),
+          );
           holeSegments = polyToSegments(normalized.outer);
         }
       } else {
@@ -1369,7 +1393,11 @@ List<ResolvedHole>? resolveHolesProperty(
         }
 
         if (resolvedHole != null) {
-          final normalized = normalizeClosedShape(resolvedHole, ctx.objects);
+          final normalized = normalizeClosedShape(
+            resolvedHole,
+            ctx.objects,
+            _booleanCurveTolerance(ctx),
+          );
           holeSegments = polyToSegments(normalized.outer);
         }
       }
@@ -1380,7 +1408,173 @@ List<ResolvedHole>? resolveHolesProperty(
     }
   }
 
+  _validateResolvedHoleTopology(
+    id,
+    resolvedOuterPoints,
+    resolvedHolesResult,
+    _booleanCurveTolerance(ctx),
+  );
   return resolvedHolesResult.isNotEmpty ? resolvedHolesResult : null;
+}
+
+const double _holeTopologyTolerance = 1e-7;
+
+double _booleanCurveTolerance(ResolveContext ctx) {
+  // Sampling/topology are part of model-space geometry. Selecting a renderer
+  // output unit must not change the Boolean result.
+  final scene = ctx.doc['scene'];
+  final unit = scene is Map && scene['unit'] != null
+      ? LengthUnit.values.byName(scene['unit'].toString())
+      : ctx.targetUnit;
+  return convertFromPx(convertToPx('0.01mm'), unit);
+}
+
+bool _holePointInRing(Point2D point, List<Point2D> ring) {
+  var inside = false;
+  for (
+    var index = 0, previous = ring.length - 1;
+    index < ring.length;
+    previous = index++
+  ) {
+    final currentPoint = ring[index];
+    final previousPoint = ring[previous];
+    final crosses =
+        (currentPoint.y > point.y) != (previousPoint.y > point.y) &&
+        point.x <
+            (previousPoint.x - currentPoint.x) *
+                    (point.y - currentPoint.y) /
+                    (previousPoint.y - currentPoint.y) +
+                currentPoint.x;
+    if (crosses) inside = !inside;
+  }
+  return inside;
+}
+
+bool _holeRingsCross(List<Point2D> left, List<Point2D> right) {
+  for (var leftIndex = 0; leftIndex < left.length; leftIndex++) {
+    final a = left[leftIndex];
+    final b = left[(leftIndex + 1) % left.length];
+    for (var rightIndex = 0; rightIndex < right.length; rightIndex++) {
+      final c = right[rightIndex];
+      final d = right[(rightIndex + 1) % right.length];
+      final determinant = (b.x - a.x) * (d.y - c.y) - (b.y - a.y) * (d.x - c.x);
+      if (determinant.abs() <= _holeTopologyTolerance) continue;
+      final u =
+          ((c.x - a.x) * (d.y - c.y) - (c.y - a.y) * (d.x - c.x)) / determinant;
+      final v =
+          ((c.x - a.x) * (b.y - a.y) - (c.y - a.y) * (b.x - a.x)) / determinant;
+      if (u > _holeTopologyTolerance &&
+          u < 1 - _holeTopologyTolerance &&
+          v > _holeTopologyTolerance &&
+          v < 1 - _holeTopologyTolerance) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+double _holePointSegmentDistance(Point2D point, Point2D start, Point2D end) {
+  final dx = end.x - start.x;
+  final dy = end.y - start.y;
+  final lengthSquared = dx * dx + dy * dy;
+  if (lengthSquared == 0) {
+    return math.sqrt(
+      math.pow(point.x - start.x, 2) + math.pow(point.y - start.y, 2),
+    );
+  }
+  final t =
+      (((point.x - start.x) * dx + (point.y - start.y) * dy) / lengthSquared)
+          .clamp(0.0, 1.0);
+  final nearest = (x: start.x + t * dx, y: start.y + t * dy);
+  return math.sqrt(
+    math.pow(point.x - nearest.x, 2) + math.pow(point.y - nearest.y, 2),
+  );
+}
+
+bool _holeRingsWithinTolerance(List<Point2D> left, List<Point2D> right) {
+  if (_holeRingsCross(left, right)) return true;
+  for (var leftIndex = 0; leftIndex < left.length; leftIndex++) {
+    final a = left[leftIndex];
+    final b = left[(leftIndex + 1) % left.length];
+    for (var rightIndex = 0; rightIndex < right.length; rightIndex++) {
+      final c = right[rightIndex];
+      final d = right[(rightIndex + 1) % right.length];
+      if (math.min(
+            math.min(
+              _holePointSegmentDistance(a, c, d),
+              _holePointSegmentDistance(b, c, d),
+            ),
+            math.min(
+              _holePointSegmentDistance(c, a, b),
+              _holePointSegmentDistance(d, a, b),
+            ),
+          ) <=
+          booleanTopologyDistanceLimit(a, b, c, d)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+Point2D _holeRingCentroid(List<Point2D> ring) => (
+  x: ring.fold<double>(0, (sum, point) => sum + point.x) / ring.length,
+  y: ring.fold<double>(0, (sum, point) => sum + point.y) / ring.length,
+);
+
+void _validateResolvedHoleTopology(
+  String objectId,
+  List<Point2D> outer,
+  List<ResolvedHole> holes,
+  double curveTolerance,
+) {
+  final holeRings = holes
+      .map(
+        (hole) => cleanPoints(
+          sampleSegments(hole.segments, curveTolerance: curveTolerance),
+        ),
+      )
+      .toList();
+  for (var index = 0; index < holeRings.length; index++) {
+    final hole = holeRings[index];
+    if (hole.length < 3) continue;
+    final verticesInside = hole.every(
+      (point) => _holePointInRing(point, outer),
+    );
+    final centroidInside = _holePointInRing(_holeRingCentroid(hole), outer);
+    if (!verticesInside ||
+        !centroidInside ||
+        _holeRingsWithinTolerance(outer, hole)) {
+      throw SceneContractException(
+        'HOLE_OUTSIDE_BOUNDARY',
+        'objects.$objectId.holes[$index]',
+        'Hole $index must be strictly inside and farther than $_holeTopologyTolerance scene units from the outer boundary.',
+        phase: 'resolve',
+      );
+    }
+
+    for (
+      var otherIndex = index + 1;
+      otherIndex < holeRings.length;
+      otherIndex++
+    ) {
+      final other = holeRings[otherIndex];
+      if (other.length < 3) continue;
+      final overlaps =
+          _holeRingsWithinTolerance(hole, other) ||
+          _holePointInRing(_holeRingCentroid(hole), other) ||
+          _holePointInRing(_holeRingCentroid(other), hole);
+      if (overlaps) {
+        throw SceneContractException(
+          'HOLE_OVERLAP',
+          'objects.$objectId.holes[$index]',
+          'Hole $index overlaps or is nested with hole $otherIndex.',
+          phase: 'resolve',
+        );
+      }
+    }
+  }
 }
 
 // ─────────────────────────────────────────────
@@ -1756,6 +1950,7 @@ ResolvedRect resolveRect(
     y: plRes.dy,
     width: width,
     height: height,
+    holes: <ResolvedHole>[],
     transforms: plRes.transforms,
   );
 
@@ -1852,6 +2047,50 @@ ResolvedCircle resolveCircle(
   final evalCtx = createEvalContext(ctx);
   final Evaluator ev = Evaluator(evalCtx);
 
+  final hasCenter = obj.containsKey('center');
+  final hasPlace = obj.containsKey('place');
+  final hasRadius = obj.containsKey('radius');
+  final hasThrough = obj.containsKey('through');
+  final objectPath = 'objects.$id';
+
+  if (ctx.mode != 'editor') {
+    if (hasCenter && hasPlace) {
+      throw SceneContractException(
+        'OVER_CONSTRAINED',
+        objectPath,
+        'Circle cannot use both center and place.',
+      );
+    }
+    if (!hasCenter && !hasPlace) {
+      throw SceneContractException(
+        'MISSING_REQUIRED_FIELD',
+        objectPath,
+        'Circle requires either center or place.',
+      );
+    }
+    if (hasRadius && hasThrough) {
+      throw SceneContractException(
+        'OVER_CONSTRAINED',
+        objectPath,
+        'Circle cannot use both radius and through.',
+      );
+    }
+    if (!hasRadius && !hasThrough) {
+      throw SceneContractException(
+        'MISSING_REQUIRED_FIELD',
+        objectPath,
+        'Circle requires either radius or through.',
+      );
+    }
+    if (hasThrough && hasPlace) {
+      throw SceneContractException(
+        'UNSUPPORTED_FEATURE',
+        objectPath,
+        'Circle through mode requires center and does not support place.',
+      );
+    }
+  }
+
   double cx = 0.0;
   double cy = 0.0;
   double radius = 0.0;
@@ -1871,6 +2110,25 @@ ResolvedCircle resolveCircle(
     radius = geom.hypot(tx - cx, ty - cy);
   }
 
+  if (ctx.mode != 'editor') {
+    if (!cx.isFinite || !cy.isFinite) {
+      throw SceneContractException(
+        'INVALID_VALUE',
+        '$objectPath.center',
+        'Circle center must resolve to finite coordinates.',
+        phase: 'resolve',
+      );
+    }
+    if (!radius.isFinite || radius <= 0) {
+      throw SceneContractException(
+        'INVALID_VALUE',
+        '$objectPath.radius',
+        'Circle radius must resolve to a finite positive value.',
+        phase: 'resolve',
+      );
+    }
+  }
+
   final bbox = BoundingBox(
     x: cx - radius,
     y: cy - radius,
@@ -1885,19 +2143,16 @@ ResolvedCircle resolveCircle(
     cx: cx + plRes.dx,
     cy: cy + plRes.dy,
     radius: radius,
+    holes: <ResolvedHole>[],
     transforms: plRes.transforms,
   );
 
-  final List<Point2D> outerPoints = [];
-  const int segmentsCount = 64;
-  for (int i = 0; i < segmentsCount; i++) {
-    final angle = (i * 2 * math.pi) / segmentsCount;
-    outerPoints.add((
-      x: cx + plRes.dx + radius * math.cos(angle),
-      y: cy + plRes.dy + radius * math.sin(angle),
-    ));
-  }
   if (obj.containsKey('holes')) {
+    final outerPoints = normalizeClosedShape(
+      resolved,
+      ctx.objects,
+      _booleanCurveTolerance(ctx),
+    ).outer;
     final holes = resolveHolesProperty(
       id,
       obj['holes'] as List,
@@ -1987,21 +2242,16 @@ ResolvedEllipse resolveEllipse(
     rx: rx,
     ry: ry,
     rotation: rotation,
+    holes: <ResolvedHole>[],
     transforms: plRes.transforms,
   );
 
-  final List<Point2D> outerPoints = [];
-  const int segmentsCount = 64;
-  for (int i = 0; i < segmentsCount; i++) {
-    final angle = (i * 2 * math.pi) / segmentsCount;
-    final localX = rx * math.cos(angle);
-    final localY = ry * math.sin(angle);
-    outerPoints.add((
-      x: cx + plRes.dx + (localX * cosR - localY * sinR),
-      y: cy + plRes.dy + (localX * sinR + localY * cosR),
-    ));
-  }
   if (obj.containsKey('holes')) {
+    final outerPoints = normalizeClosedShape(
+      resolved,
+      ctx.objects,
+      _booleanCurveTolerance(ctx),
+    ).outer;
     final holes = resolveHolesProperty(
       id,
       obj['holes'] as List,
@@ -2247,29 +2497,38 @@ List<PathResolvedSegment> parsePathSegments(
       lastPt = toPt;
     } else if (r.containsKey('arc')) {
       final arcSpec = r['arc'] as Map;
+      final fromPt = arcSpec.containsKey('from')
+          ? resolveAnchorValue(arcSpec['from'], ctx) as Point2D
+          : lastPt;
       final throughPt = resolveAnchorValue(arcSpec['through'], ctx) as Point2D;
       final toPt = resolveAnchorValue(arcSpec['to'], ctx) as Point2D;
-      // 3-point arc dari lastPt → throughPt → toPt
-      final arcSeg = _computeArcSegmentFrom3Points(lastPt, throughPt, toPt);
+      // 3-point arc dari from/lastPt → throughPt → toPt.
+      final arcSeg = _computeArcSegmentFrom3Points(fromPt, throughPt, toPt);
       if (arcSeg != null) segments.add(arcSeg);
       lastPt = toPt;
     } else if (r.containsKey('quadratic')) {
       final qSpec = r['quadratic'] as Map;
+      final fromPt = qSpec.containsKey('from')
+          ? resolveAnchorValue(qSpec['from'], ctx) as Point2D
+          : lastPt;
       final cpPt = resolveAnchorValue(qSpec['cp'], ctx) as Point2D;
       final toPt = resolveAnchorValue(qSpec['to'], ctx) as Point2D;
       segments.add(
-        QuadraticSegment(lastPt.x, lastPt.y, cpPt.x, cpPt.y, toPt.x, toPt.y),
+        QuadraticSegment(fromPt.x, fromPt.y, cpPt.x, cpPt.y, toPt.x, toPt.y),
       );
       lastPt = toPt;
     } else if (r.containsKey('cubic')) {
       final cSpec = r['cubic'] as Map;
+      final fromPt = cSpec.containsKey('from')
+          ? resolveAnchorValue(cSpec['from'], ctx) as Point2D
+          : lastPt;
       final cp1Pt = resolveAnchorValue(cSpec['cp1'], ctx) as Point2D;
       final cp2Pt = resolveAnchorValue(cSpec['cp2'], ctx) as Point2D;
       final toPt = resolveAnchorValue(cSpec['to'], ctx) as Point2D;
       segments.add(
         CubicSegment(
-          lastPt.x,
-          lastPt.y,
+          fromPt.x,
+          fromPt.y,
           cp1Pt.x,
           cp1Pt.y,
           cp2Pt.x,
@@ -2311,13 +2570,13 @@ ArcSegment? _computeArcSegmentFrom3Points(Point2D p1, Point2D mid, Point2D p2) {
 
   final radius = math.sqrt((ax - ux) * (ax - ux) + (ay - uy) * (ay - uy));
 
-  // Tentukan sweep direction menggunakan cross product
-  final cross = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
-  final sweep = cross > 0 ? 0 : 1;
-
-  // Large arc: hitung sudut dari center ke p1 dan p2
+  // Choose the sweep that passes through the authored middle point. This
+  // matches the TypeScript resolver's angle-interval contract; a cross-product
+  // shortcut reverses the result for common y-up path coordinates.
   final a1 = math.atan2(ay - uy, ax - ux);
+  final throughAngle = math.atan2(by - uy, bx - ux);
   double a2 = math.atan2(cy - uy, cx - ux);
+  final sweep = _isAngleBetween(a1, a2, throughAngle) ? 1 : 0;
   double deltaAngle = a2 - a1;
   if (sweep == 1 && deltaAngle > 0) deltaAngle -= 2 * math.pi;
   if (sweep == 0 && deltaAngle < 0) deltaAngle += 2 * math.pi;
@@ -2333,7 +2592,28 @@ ArcSegment? _computeArcSegmentFrom3Points(Point2D p1, Point2D mid, Point2D p2) {
     radius: radius,
     sweep: sweep,
     largeArc: largeArc,
+    xt: bx,
+    yt: by,
   );
+}
+
+bool _isAngleBetween(double start, double end, double target) {
+  const fullTurn = math.pi * 2;
+  double normalize(double angle) {
+    var value = angle % fullTurn;
+    if (value < 0) value += fullTurn;
+    return value;
+  }
+
+  final normalizedStart = normalize(start);
+  final normalizedEnd = normalize(end);
+  final normalizedTarget = normalize(target);
+  if (normalizedStart <= normalizedEnd) {
+    return normalizedTarget >= normalizedStart &&
+        normalizedTarget <= normalizedEnd;
+  }
+  return normalizedTarget >= normalizedStart ||
+      normalizedTarget <= normalizedEnd;
 }
 
 ResolvedPath resolvePath(
@@ -2484,12 +2764,13 @@ ResolvedPath resolvePath(
         .map((s) => translateSegment(s, plRes.dx, plRes.dy))
         .toList(),
     closed: closed,
+    holes: <ResolvedHole>[],
     transforms: plRes.transforms,
   );
 
   if (obj.containsKey('holes')) {
     final outerPoints = segments.isNotEmpty
-        ? pointsFromSegments(segments)
+        ? sampleSegments(segments, curveTolerance: _booleanCurveTolerance(ctx))
         : points;
     final holes = resolveHolesProperty(
       id,
@@ -2597,11 +2878,20 @@ ResolvedPolygon resolvePolygon(
     segments: segments
         .map((s) => translateSegment(s, plRes.dx, plRes.dy))
         .toList(),
+    holes: <ResolvedHole>[],
     transforms: plRes.transforms,
   );
 
   if (obj.containsKey('holes')) {
-    final holes = resolveHolesProperty(id, obj['holes'] as List, points, ctx);
+    final outerPoints = segments.isNotEmpty
+        ? sampleSegments(segments, curveTolerance: _booleanCurveTolerance(ctx))
+        : points;
+    final holes = resolveHolesProperty(
+      id,
+      obj['holes'] as List,
+      outerPoints,
+      ctx,
+    );
     if (holes != null) resolved.holes.addAll(holes);
   }
 
@@ -2611,32 +2901,268 @@ ResolvedPolygon resolvePolygon(
   return resolved;
 }
 
-ResolvedBoolean resolveBoolean(
+const double _booleanRingModifierTolerance = 1e-9;
+
+double _booleanRingArea(List<Point2D> ring) {
+  if (ring.length < 3) return 0;
+  final origin = ring.first;
+  var area = 0.0;
+  for (var i = 0; i < ring.length; i++) {
+    final a = ring[i], b = ring[(i + 1) % ring.length];
+    area +=
+        (a.x - origin.x) * (b.y - origin.y) -
+        (b.x - origin.x) * (a.y - origin.y);
+  }
+  return area / 2;
+}
+
+bool _booleanRingHasUnexpectedSelfIntersection(List<Point2D> ring) {
+  double orient(Point2D a, Point2D b, Point2D c) =>
+      (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+
+  bool onSegment(Point2D point, Point2D start, Point2D end) {
+    final length = math.sqrt(
+      (end.x - start.x) * (end.x - start.x) +
+          (end.y - start.y) * (end.y - start.y),
+    );
+    final crossTolerance = _booleanRingModifierTolerance * length;
+    if (orient(start, end, point).abs() > crossTolerance) return false;
+    return point.x >=
+            math.min(start.x, end.x) - _booleanRingModifierTolerance &&
+        point.x <= math.max(start.x, end.x) + _booleanRingModifierTolerance &&
+        point.y >= math.min(start.y, end.y) - _booleanRingModifierTolerance &&
+        point.y <= math.max(start.y, end.y) + _booleanRingModifierTolerance;
+  }
+
+  bool segmentsTouchOrCross(Point2D a, Point2D b, Point2D c, Point2D d) {
+    double segmentLength(Point2D start, Point2D end) => math.sqrt(
+      (end.x - start.x) * (end.x - start.x) +
+          (end.y - start.y) * (end.y - start.y),
+    );
+
+    final abScale = _booleanRingModifierTolerance * segmentLength(a, b);
+    final cdScale = _booleanRingModifierTolerance * segmentLength(c, d);
+    final abC = orient(a, b, c);
+    final abD = orient(a, b, d);
+    final cdA = orient(c, d, a);
+    final cdB = orient(c, d, b);
+    final properCross =
+        ((abC > abScale && abD < -abScale) ||
+            (abC < -abScale && abD > abScale)) &&
+        ((cdA > cdScale && cdB < -cdScale) ||
+            (cdA < -cdScale && cdB > cdScale));
+    return properCross ||
+        onSegment(c, a, b) ||
+        onSegment(d, a, b) ||
+        onSegment(a, c, d) ||
+        onSegment(b, c, d);
+  }
+
+  for (var first = 0; first < ring.length; first++) {
+    final a = ring[first];
+    final b = ring[(first + 1) % ring.length];
+    for (var second = first + 1; second < ring.length; second++) {
+      final c = ring[second];
+      final d = ring[(second + 1) % ring.length];
+      final adjacent =
+          second == first + 1 || (first == 0 && second == ring.length - 1);
+      if (!segmentsTouchOrCross(a, b, c, d)) continue;
+      if (!adjacent) return true;
+      if (second == first + 1) {
+        if (onSegment(d, a, b) || onSegment(a, c, d)) return true;
+      } else if (onSegment(c, a, b) || onSegment(b, c, d)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+ClosedShapeInput _normalizeBooleanOperand(
+  ResolvedObject object,
+  ResolveContext ctx,
+) {
+  final shape = normalizeClosedShape(
+    object,
+    ctx.objects,
+    _booleanCurveTolerance(ctx),
+  );
+  void validateRing(List<Point2D> points, String path, String label) {
+    final ring = cleanPoints(points);
+    final isFinite = ring.every(
+      (point) => point.x.isFinite && point.y.isFinite,
+    );
+    final area = _booleanRingArea(ring);
+    if (!isFinite || ring.length < 3 || !area.isFinite || area == 0) {
+      throw SceneContractException(
+        'INVALID_CLOSED_SHAPE',
+        path,
+        '$label must contain a finite, non-degenerate closed ring.',
+        phase: 'resolve',
+      );
+    }
+    if (_booleanRingHasUnexpectedSelfIntersection(ring)) {
+      throw SceneContractException(
+        'SELF_INTERSECTING_PATH',
+        path,
+        '$label self-intersects or touches itself away from adjacent shared vertices.',
+        phase: 'resolve',
+      );
+    }
+  }
+
+  final objectPath = 'objects.${object.id}';
+  validateRing(shape.outer, objectPath, 'Boolean outer operand');
+  for (var index = 0; index < (shape.holes?.length ?? 0); index++) {
+    validateRing(
+      shape.holes![index],
+      '$objectPath.holes[$index]',
+      'Boolean hole operand',
+    );
+  }
+  return shape;
+}
+
+ResolvedObject resolveBoolean(
   String id,
   Map<dynamic, dynamic> obj,
   ResolveContext ctx,
 ) {
   final operation = obj['operation']?.toString() ?? 'union';
+  final evaluator = Evaluator(createEvalContext(ctx));
+  final objectPath = 'objects.$id';
+  final rawVersion = ctx.doc['version'];
+  final version = rawVersion == null
+      ? 0.5
+      : double.tryParse(rawVersion.toString()) ?? 0.0;
+  final activeCollectionContract = version >= 0.5;
+  final resultConfig = obj['result'] is Map ? obj['result'] as Map : const {};
+  final rawMode = resultConfig['mode']?.toString();
+  final mode = rawMode ?? (activeCollectionContract ? 'multi' : 'single');
+  final hasPick = resultConfig.containsKey('pick');
+
+  if (ctx.mode != 'editor') {
+    if (!const {'union', 'subtract', 'intersect', 'xor'}.contains(operation)) {
+      throw SceneContractException(
+        'INVALID_BOOLEAN_OPERATION',
+        '$objectPath.operation',
+        'Boolean operation must be union, subtract, intersect, or xor.',
+      );
+    }
+    if (rawMode != null && rawMode != 'single' && rawMode != 'multi') {
+      throw SceneContractException(
+        'INVALID_VALUE',
+        '$objectPath.result.mode',
+        'Boolean result.mode must be single or multi.',
+      );
+    }
+    if (hasPick && mode != 'single') {
+      throw SceneContractException(
+        'INVALID_VALUE',
+        '$objectPath.result.pick',
+        'Boolean result.pick requires result.mode: single.',
+      );
+    }
+    if (operation == 'subtract') {
+      if (obj['base'] == null) {
+        throw SceneContractException(
+          'INVALID_BOOLEAN_OPERATION',
+          '$objectPath.base',
+          'Subtract requires one base shape.',
+        );
+      }
+      if (obj['tools'] is! List || (obj['tools'] as List).isEmpty) {
+        throw SceneContractException(
+          'INVALID_BOOLEAN_OPERATION',
+          '$objectPath.tools',
+          'Subtract requires at least one tool shape.',
+        );
+      }
+    } else if (obj['shapes'] is! List || (obj['shapes'] as List).length < 2) {
+      throw SceneContractException(
+        'INVALID_BOOLEAN_OPERATION',
+        '$objectPath.shapes',
+        'Boolean operation requires at least two shape references.',
+      );
+    }
+  }
+
+  Object resolvedPick = 'first';
+  if (activeCollectionContract && mode == 'single') {
+    final rawPick = resultConfig['pick'] ?? 'first';
+    if (rawPick == 'first' || rawPick == 'last') {
+      resolvedPick = rawPick.toString();
+    } else {
+      double? numericPick;
+      try {
+        final evaluated = rawPick is num
+            ? rawPick
+            : evaluator.evaluate(rawPick);
+        if (evaluated is num) numericPick = evaluated.toDouble();
+      } catch (error) {
+        if (error.toString().contains('Unknown identifier:')) {
+          throw SceneContractException(
+            'UNKNOWN_IDENTIFIER',
+            '$objectPath.result.pick',
+            'Unknown identifier in Boolean result.pick.',
+          );
+        }
+        numericPick = null;
+      }
+      if (numericPick == null ||
+          !numericPick.isFinite ||
+          numericPick.truncateToDouble() != numericPick) {
+        throw SceneContractException(
+          'INVALID_VALUE',
+          '$objectPath.result.pick',
+          'Boolean result.pick must be first, last, or a finite integer expression.',
+          phase: 'resolve',
+        );
+      }
+      resolvedPick = numericPick.toInt();
+    }
+  }
+
   final List<ClosedShapeInput> normalizedShapes = [];
 
   if (obj.containsKey('shapes')) {
-    final List<dynamic> shapesRefs = obj['shapes'] as List;
-    for (final ref in shapesRefs) {
+    final shapesRefs = obj['shapes'] is List ? obj['shapes'] as List : const [];
+    for (var index = 0; index < shapesRefs.length; index++) {
+      final ref = shapesRefs[index];
       final resolvedRef = ctx.objects[ref.toString()];
       if (resolvedRef != null) {
-        normalizedShapes.add(normalizeClosedShape(resolvedRef, ctx.objects));
+        normalizedShapes.add(_normalizeBooleanOperand(resolvedRef, ctx));
+      } else if (ctx.mode != 'editor') {
+        throw SceneContractException(
+          'UNKNOWN_REFERENCE',
+          '$objectPath.shapes[$index]',
+          'Boolean shape reference "${ref.toString()}" does not exist.',
+        );
       }
     }
   } else if (obj.containsKey('base') && obj.containsKey('tools')) {
     final baseRef = ctx.objects[obj['base'].toString()];
     if (baseRef != null) {
-      normalizedShapes.add(normalizeClosedShape(baseRef, ctx.objects));
+      normalizedShapes.add(_normalizeBooleanOperand(baseRef, ctx));
+    } else if (ctx.mode != 'editor') {
+      throw SceneContractException(
+        'UNKNOWN_REFERENCE',
+        '$objectPath.base',
+        'Boolean base reference "${obj['base']}" does not exist.',
+      );
     }
-    final List<dynamic> toolsRefs = obj['tools'] as List;
-    for (final ref in toolsRefs) {
+    final toolsRefs = obj['tools'] is List ? obj['tools'] as List : const [];
+    for (var index = 0; index < toolsRefs.length; index++) {
+      final ref = toolsRefs[index];
       final resolvedRef = ctx.objects[ref.toString()];
       if (resolvedRef != null) {
-        normalizedShapes.add(normalizeClosedShape(resolvedRef, ctx.objects));
+        normalizedShapes.add(_normalizeBooleanOperand(resolvedRef, ctx));
+      } else if (ctx.mode != 'editor') {
+        throw SceneContractException(
+          'UNKNOWN_REFERENCE',
+          '$objectPath.tools[$index]',
+          'Boolean tool reference "${ref.toString()}" does not exist.',
+        );
       }
     }
   }
@@ -2644,17 +3170,147 @@ ResolvedBoolean resolveBoolean(
   final engine = ClipperBooleanEngine();
   List<ClosedShapeInput> booleanResult = [];
 
-  if (operation == 'union') {
-    booleanResult = engine.union(normalizedShapes);
-  } else if (operation == 'subtract' && normalizedShapes.isNotEmpty) {
-    booleanResult = engine.subtract(
-      normalizedShapes[0],
-      normalizedShapes.sublist(1),
+  try {
+    if (operation == 'union') {
+      booleanResult = engine.union(normalizedShapes);
+    } else if (operation == 'subtract' && normalizedShapes.isNotEmpty) {
+      booleanResult = engine.subtract(
+        normalizedShapes[0],
+        normalizedShapes.sublist(1),
+      );
+    } else if (operation == 'intersect') {
+      booleanResult = engine.intersect(normalizedShapes);
+    } else if (operation == 'xor') {
+      booleanResult = engine.xor(normalizedShapes);
+    }
+  } on BooleanTopologyException catch (error) {
+    if (ctx.mode != 'editor') {
+      throw SceneContractException(
+        error.code,
+        objectPath,
+        error.message,
+        phase: 'resolve',
+      );
+    }
+  }
+
+  if (booleanResult.isEmpty && mode == 'single' && ctx.mode != 'editor') {
+    throw SceneContractException(
+      'BOOLEAN_EMPTY_RESULT',
+      objectPath,
+      'Boolean operation produced no islands for result.mode: single.',
+      phase: 'resolve',
     );
-  } else if (operation == 'intersect') {
-    booleanResult = engine.intersect(normalizedShapes);
-  } else if (operation == 'xor') {
-    booleanResult = engine.xor(normalizedShapes);
+  }
+
+  if (mode == 'single' &&
+      activeCollectionContract &&
+      booleanResult.isNotEmpty) {
+    var selectedIndex = 0;
+    if (resolvedPick == 'last') {
+      selectedIndex = booleanResult.length - 1;
+    } else if (resolvedPick is int) {
+      final index = resolvedPick;
+      selectedIndex = index < 0 ? booleanResult.length + index : index;
+    }
+    if (selectedIndex < 0 || selectedIndex >= booleanResult.length) {
+      throw SceneContractException(
+        'INVALID_COLLECTION_ACCESS',
+        '$objectPath.result.pick',
+        'Boolean result.pick is outside the available island collection.',
+        phase: 'resolve',
+      );
+    }
+    booleanResult = [booleanResult[selectedIndex]];
+  } else if (mode == 'single' &&
+      booleanResult.length > 1 &&
+      ctx.mode != 'editor') {
+    throw SceneContractException(
+      'BOOLEAN_MULTIPART_RESULT',
+      objectPath,
+      'Boolean operation produced multiple islands for a legacy single result.',
+      phase: 'resolve',
+    );
+  }
+
+  if (mode == 'multi' && activeCollectionContract) {
+    final bbox = booleanResult.isEmpty
+        ? BoundingBox(x: 0, y: 0, width: 0, height: 0)
+        : BoundingBox(
+            x: booleanResult
+                .expand((island) => island.outer)
+                .map((p) => p.x)
+                .reduce(math.min),
+            y: booleanResult
+                .expand((island) => island.outer)
+                .map((p) => p.y)
+                .reduce(math.min),
+            width:
+                booleanResult
+                    .expand((island) => island.outer)
+                    .map((p) => p.x)
+                    .reduce(math.max) -
+                booleanResult
+                    .expand((island) => island.outer)
+                    .map((p) => p.x)
+                    .reduce(math.min),
+            height:
+                booleanResult
+                    .expand((island) => island.outer)
+                    .map((p) => p.y)
+                    .reduce(math.max) -
+                booleanResult
+                    .expand((island) => island.outer)
+                    .map((p) => p.y)
+                    .reduce(math.min),
+          );
+    final placement = applyObjectPlacementAndTransform(obj, bbox, ctx);
+    final childIds = <String>[];
+    for (var index = 0; index < booleanResult.length; index++) {
+      final island = booleanResult[index];
+      final childId = '$id[$index]';
+      final points = island.outer
+          .map(
+            (point) => (x: point.x + placement.dx, y: point.y + placement.dy),
+          )
+          .toList();
+      final segments = polyToSegments(island.outer)
+          .map(
+            (segment) => translateSegment(segment, placement.dx, placement.dy),
+          )
+          .toList();
+      final holes = (island.holes ?? <List<Point2D>>[])
+          .map(
+            (hole) => ResolvedHole(
+              polyToSegments(hole)
+                  .map(
+                    (segment) =>
+                        translateSegment(segment, placement.dx, placement.dy),
+                  )
+                  .toList(),
+            ),
+          )
+          .toList();
+      ctx.parentMap[childId] = id;
+      ctx.objects[childId] = ResolvedBoolean(
+        id: childId,
+        meta: Meta.fromJson(Map<String, dynamic>.from(obj['meta'] ?? {})),
+        operation: operation,
+        points: points,
+        segments: segments,
+        holes: holes,
+      );
+      childIds.add(childId);
+    }
+    final collection = ResolvedCollection(
+      id: id,
+      meta: Meta.fromJson(Map<String, dynamic>.from(obj['meta'] ?? {})),
+      children: childIds,
+      transforms: placement.transforms,
+    );
+    final anchors = resolveCustomAnchors(obj, collection, ctx, bbox);
+    if (anchors != null) collection.anchors.addAll(anchors);
+    return collection;
   }
 
   final List<Point2D> finalPoints = [];
@@ -4153,6 +4809,8 @@ PathResolvedSegment translateSegment(
       radius: s.radius,
       sweep: s.sweep,
       largeArc: s.largeArc,
+      xt: s.xt == null ? null : s.xt! + dx,
+      yt: s.yt == null ? null : s.yt! + dy,
     );
   } else if (s is QuadraticSegment) {
     return QuadraticSegment(

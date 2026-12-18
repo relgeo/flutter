@@ -54,11 +54,15 @@ operasi yang sudah dipilih adalah:
 
 | Nama boundary | Nilai | Pemakaian |
 | --- | ---: | --- |
-| `intersection` | `1e-9` | equality/deduplication titik, membership segment, angular bound, dan klasifikasi tangent |
+| `intersection` | `1e-9` | equality/deduplication titik, membership segment, angular bound, dan klasifikasi tangent pada geometry query |
 | `pathCleanup` | `1e-7` | menghapus titik berurutan atau closing point yang nyaris sama saat normalisasi ring |
 | `splitDefault` | `1e-6` | membership point-to-path ketika split tidak memberi tolerance eksplisit |
 | `splitEndpoint` | `1e-9` | membedakan split valid dari endpoint degeneratif |
-| `modifier` | `1e-9` | boundary numerik path modifier |
+| `modifier` | `1e-9` | boundary numerik path modifier dan deteksi perpotongan/overlap sisi saat memvalidasi simple ring operand Boolean |
+| `booleanTopology` | `1e-7` scene-coordinate units | klasifikasi sentuhan/batas dalam validasi topology hole dan near-tangent Boolean |
+
+`intersection` berlaku untuk geometry query; Boolean topology hole dan
+near-tangent memakai `booleanTopology` dan tidak mengubah tolerance query.
 
 Nilai tersebut adalah policy package pada boundary ini, bukan satu epsilon
 universal yang menjanjikan precision/error bound untuk semua DSL consumer atau
@@ -68,9 +72,20 @@ ke diagnostic/path oleh core.
 
 Normalisasi closed shape menghasilkan outer ring canonical `ccw`, hole ring
 canonical `cw`, menghapus duplicate/closing point dalam `pathCleanup`, dan
-mempertahankan holes sebagai topology terpisah. Ini membekukan winding/holes
-contract tanpa mempromosikan boolean `union`, `xor`, atau topology
-non-rectangle yang masih ditahan.
+mempertahankan holes sebagai topology terpisah. Sebelum operasi Boolean, setiap
+kontur outer/hole dari semua jenis operand closed shape harus sederhana menurut
+aturan pada Geometry 16.4; self-intersection, sentuhan non-berurutan, dan
+overlap sisi menghasilkan `SELF_INTERSECTING_PATH`. Boolean aktif v0.5 mengikuti
+boundary operand dan hasil pada chapter Geometry 16.4. Normalisasi tidak
+memperbaiki diam-diam input degeneratif atau topology invalid; kombinasi yang
+tidak didukung harus berhenti pada diagnostic yang stabil.
+
+Operasi Boolean mengaproksimasi kurva secara adaptif dengan jarak Hausdorff
+maksimum `0.01 mm` setelah transformasi, dalam unit koordinat scene. Nilai
+`booleanTopology` mengatur klasifikasi sentuhan kontur, bukan kualitas
+aproksimasi kurva. Batas deviasi dan topology tolerance yang sama berlaku pada
+consumer TypeScript dan Flutter; keduanya tidak boleh menggantinya dengan
+sampling tetap atau tolerance lokal yang berbeda.
 
 ---
 

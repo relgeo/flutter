@@ -3,16 +3,16 @@
   "specVersion": "0.5",
   "sourceDirectory": "spec/id",
   "assetDirectory": "assets/relgeo_spec/v0.5",
-  "revision": "85e0b0390686d50b311f23d1db3727a43b3da952",
-  "sourceUrl": "https://github.com/relgeo/spec/tree/85e0b0390686d50b311f23d1db3727a43b3da952/id",
+  "revision": "9f67dd0aecf6a85362f590dc986ed4c0da1f2ccf",
+  "sourceUrl": "https://github.com/relgeo/spec/tree/9f67dd0aecf6a85362f590dc986ed4c0da1f2ccf/id",
   "digestAlgorithm": "sha256",
-  "digest": "sha256:648fad37c532579abf71b1f46e5f5d1e67fb1e19a38db58f1f653b446524f199",
+  "digest": "sha256:5f8af6ce58a748b198f5ac0f66d14ab0e160a34f577905eff51559212acdf652",
   "fileCount": 35,
   "files": [
     {
       "path": "README.md",
-      "bytes": 7618,
-      "sha256": "7eecff1b078dbe2b3d3ac767ad74d40f68c454a02a761dcb86ce7865ebcf5ea1"
+      "bytes": 7831,
+      "sha256": "721603e1055bc2e118cc11a8b8cf97483216da2096d8e2205413575db36431a1"
     },
     {
       "path": "appendix/27-summary.md",
@@ -46,18 +46,18 @@
     },
     {
       "path": "core/05-semantic-guarantees.md",
-      "bytes": 8226,
-      "sha256": "21eccfd414405b44bc0243355f470859040639b65a85455675c1464ac4fd5e68"
+      "bytes": 9385,
+      "sha256": "a871bb13895c48274b77138df826f1fe25f9cc98446e5d405f950335fa58b1e2"
     },
     {
       "path": "core/06-error-model.md",
-      "bytes": 13003,
-      "sha256": "64b854613c65da53864a45022e019ab6ebe45ad3a170894321aba5845e7cb7e7"
+      "bytes": 13415,
+      "sha256": "c5180689f24415331cb78adb1564d18ea8c3ebade7d4f7d316412de10fab5003"
     },
     {
       "path": "core/07-closure-contracts.md",
-      "bytes": 13104,
-      "sha256": "20de5580654f37f482118dae3384f1077ee8eddf2a464a6b759e024bd2356963"
+      "bytes": 13238,
+      "sha256": "52dbeeb85cb1211b74cb0b9318ebb68a77c737b4fa818f1e3e1a19bd384790a3"
     },
     {
       "path": "core/README.md",
@@ -76,8 +76,8 @@
     },
     {
       "path": "geometry/14-geometry-objects.md",
-      "bytes": 20089,
-      "sha256": "147415b047d3ca445136f15181b8e5e0ac7ec64a674bcb99d1c5087e3ab98765"
+      "bytes": 22414,
+      "sha256": "873e0c287ac35fa63fd637b6177e6c3773f9f911fd512f26853041ee724876bd"
     },
     {
       "path": "geometry/15-composition-objects.md",
@@ -86,8 +86,8 @@
     },
     {
       "path": "geometry/16-collection-objects.md",
-      "bytes": 9517,
-      "sha256": "e5f77d1df6d2a509fa2f3dddc29d483c24b7cde4ab1871399007b712c6fcc368"
+      "bytes": 17440,
+      "sha256": "7ff53aaa5777407181cdb5064ccacd09e4f85890a7ba9a3ed78339f410e45cc4"
     },
     {
       "path": "geometry/17-placement.md",
