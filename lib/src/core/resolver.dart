@@ -2499,41 +2499,69 @@ List<PathResolvedSegment> parsePathSegments(
           fromPt = resolveAnchorValue(lineSpec['from'], ctx) as Point2D;
         }
         final start = fromPt ?? lastPt;
-        final relative = lineSpec.containsKey('forward') ||
+        final relative =
+            lineSpec.containsKey('forward') ||
             lineSpec.containsKey('turn') ||
             (lineSpec.containsKey('direction') && !lineSpec.containsKey('to'));
         if (relative) {
           final ev = Evaluator(createEvalContext(ctx));
           if (lineSpec.containsKey('direction')) {
             const directions = <String, double>{
-              'right': 0, 'up-right': -math.pi / 4, 'up': -math.pi / 2,
-              'up-left': -3 * math.pi / 4, 'left': math.pi,
-              'down-left': 3 * math.pi / 4, 'down': math.pi / 2,
+              'right': 0,
+              'up-right': -math.pi / 4,
+              'up': -math.pi / 2,
+              'up-left': -3 * math.pi / 4,
+              'left': math.pi,
+              'down-left': 3 * math.pi / 4,
+              'down': math.pi / 2,
               'down-right': math.pi / 4,
             };
             final direction = lineSpec['direction'];
             final value = directions[direction] ?? ev.evaluate(direction);
             if (value is! num || !value.isFinite) {
-              turtleError('INVALID_TURTLE_TURN', 'line.direction', 'Direction must be finite');
+              turtleError(
+                'INVALID_TURTLE_TURN',
+                'line.direction',
+                'Direction must be finite',
+              );
             }
             heading = value.toDouble();
           }
           if (lineSpec.containsKey('turn')) {
             if (heading == null) {
-              turtleError('TURTLE_HEADING_UNAVAILABLE', 'line.turn', 'Turn requires an existing heading');
+              turtleError(
+                'TURTLE_HEADING_UNAVAILABLE',
+                'line.turn',
+                'Turn requires an existing heading',
+              );
             }
             final turn = ev.evaluate(lineSpec['turn']);
             if (turn is! num || !turn.isFinite) {
-              turtleError('INVALID_TURTLE_TURN', 'line.turn', 'Turn must be finite');
+              turtleError(
+                'INVALID_TURTLE_TURN',
+                'line.turn',
+                'Turn must be finite',
+              );
             }
             heading = heading + turn.toDouble();
           }
           if (heading == null) {
-            turtleError('TURTLE_HEADING_UNAVAILABLE', 'line', 'Relative line requires a heading');
+            turtleError(
+              'TURTLE_HEADING_UNAVAILABLE',
+              'line',
+              'Relative line requires a heading',
+            );
           }
-          final forward = normalizeUnit(ev.evaluate(lineSpec['forward']), ctx.targetUnit);
+          final forward = normalizeUnit(
+            ev.evaluate(lineSpec['forward']),
+            ctx.targetUnit,
+          );
           if (forward is! num || !forward.isFinite || forward <= 0) {
-            turtleError('INVALID_TURTLE_FORWARD', 'line.forward', 'Forward must be finite and positive');
+            turtleError(
+              'INVALID_TURTLE_FORWARD',
+              'line.forward',
+              'Forward must be finite and positive',
+            );
           }
           toPt = (
             x: start.x + math.cos(heading) * forward.toDouble(),
