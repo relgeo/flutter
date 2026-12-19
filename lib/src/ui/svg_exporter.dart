@@ -825,21 +825,23 @@ class SvgExporter {
           out.writeln(
             '  <path ${attrs(obj, meta, instanceId)} d="M $x1 $y1 C $cp1x $cp1y $cp2x $cp2y $x2 $y2" ${style(meta)} />',
           );
-        case ResolvedPath(:final segments, :final closed):
+        case ResolvedPath(:final segments, :final closed, :final holes):
           _writeSVGSegments(
             out,
             segments,
             closed,
             style(meta, isFill: closed),
             attrs: attrs(obj, meta, instanceId),
+            additionalSubpaths: [for (final hole in holes) hole.segments],
           );
-        case ResolvedPolygon(:final segments):
+        case ResolvedPolygon(:final segments, :final holes):
           _writeSVGSegments(
             out,
             segments,
             true,
             style(meta, isFill: true),
             attrs: attrs(obj, meta, instanceId),
+            additionalSubpaths: [for (final hole in holes) hole.segments],
           );
         case ResolvedBoolean(:final segments, :final holes):
           _writeSVGSegments(
@@ -1137,7 +1139,7 @@ class SvgExporter {
           out.writeln(
             '      <path ${attrs(obj, meta, instanceId)} d="M $x1 $y1 C $cp1x $cp1y $cp2x $cp2y $x2 $y2" ${style(meta)} />',
           );
-        case ResolvedPath(:final segments, :final closed):
+        case ResolvedPath(:final segments, :final closed, :final holes):
           _writeSVGSegments(
             out,
             segments,
@@ -1145,8 +1147,9 @@ class SvgExporter {
             style(meta, isFill: closed),
             attrs: attrs(obj, meta, instanceId),
             indent: '      ',
+            additionalSubpaths: [for (final hole in holes) hole.segments],
           );
-        case ResolvedPolygon(:final segments):
+        case ResolvedPolygon(:final segments, :final holes):
           _writeSVGSegments(
             out,
             segments,
@@ -1154,6 +1157,7 @@ class SvgExporter {
             style(meta, isFill: true),
             attrs: attrs(obj, meta, instanceId),
             indent: '      ',
+            additionalSubpaths: [for (final hole in holes) hole.segments],
           );
         case ResolvedBoolean(:final segments, :final holes):
           _writeSVGSegments(

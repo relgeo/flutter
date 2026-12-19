@@ -7,6 +7,7 @@ import '../geometry/path_modifiers.dart' as pm;
 import 'units.dart';
 import 'evaluator.dart';
 import 'graph.dart';
+import 'planar_resolver.dart';
 import 'constraints.dart' as cst;
 
 /// Compiler Geometri dan Resolusi Scene RelGeo.
@@ -1784,6 +1785,15 @@ ResolvedObject resolveObject(
       return resolvePath(id, targetObj, ctx);
     case 'polygon':
       return resolvePolygon(id, targetObj, ctx);
+    case 'translate':
+    case 'rotate':
+    case 'scale':
+    case 'mirror':
+    case 'reverse':
+      return resolvePlanarSourceOperation(id, targetObj, ctx);
+    case 'offset':
+    case 'sweep':
+      return resolvePlanarOperation(id, targetObj, ctx);
     case 'boolean':
       return resolveBoolean(id, targetObj, ctx);
     case 'group':
@@ -2463,9 +2473,21 @@ List<PathResolvedSegment> parsePathSegments(
 }) {
   final segments = <PathResolvedSegment>[];
   Point2D lastPt = initialPoint ?? (x: 0.0, y: 0.0);
+  double? heading;
+  var index = 0;
+  Never turtleError(String code, String field, String message) =>
+      throw SceneContractException(
+        code,
+        'objects.${ctx.currentObjectId}.segments[$index].$field',
+        message,
+        phase: 'resolve',
+      );
 
   for (final r in rawSegs) {
-    if (r is! Map) continue;
+    if (r is! Map) {
+      index++;
+      continue;
+    }
 
     if (r.containsKey('line')) {
       final lineSpec = r['line'];
@@ -2476,7 +2498,50 @@ List<PathResolvedSegment> parsePathSegments(
         if (lineSpec.containsKey('from')) {
           fromPt = resolveAnchorValue(lineSpec['from'], ctx) as Point2D;
         }
-        toPt = resolveAnchorValue(lineSpec['to'], ctx) as Point2D;
+        final start = fromPt ?? lastPt;
+        final relative = lineSpec.containsKey('forward') ||
+            lineSpec.containsKey('turn') ||
+            (lineSpec.containsKey('direction') && !lineSpec.containsKey('to'));
+        if (relative) {
+          final ev = Evaluator(createEvalContext(ctx));
+          if (lineSpec.containsKey('direction')) {
+            const directions = <String, double>{
+              'right': 0, 'up-right': -math.pi / 4, 'up': -math.pi / 2,
+              'up-left': -3 * math.pi / 4, 'left': math.pi,
+              'down-left': 3 * math.pi / 4, 'down': math.pi / 2,
+              'down-right': math.pi / 4,
+            };
+            final direction = lineSpec['direction'];
+            final value = directions[direction] ?? ev.evaluate(direction);
+            if (value is! num || !value.isFinite) {
+              turtleError('INVALID_TURTLE_TURN', 'line.direction', 'Direction must be finite');
+            }
+            heading = value.toDouble();
+          }
+          if (lineSpec.containsKey('turn')) {
+            if (heading == null) {
+              turtleError('TURTLE_HEADING_UNAVAILABLE', 'line.turn', 'Turn requires an existing heading');
+            }
+            final turn = ev.evaluate(lineSpec['turn']);
+            if (turn is! num || !turn.isFinite) {
+              turtleError('INVALID_TURTLE_TURN', 'line.turn', 'Turn must be finite');
+            }
+            heading = heading + turn.toDouble();
+          }
+          if (heading == null) {
+            turtleError('TURTLE_HEADING_UNAVAILABLE', 'line', 'Relative line requires a heading');
+          }
+          final forward = normalizeUnit(ev.evaluate(lineSpec['forward']), ctx.targetUnit);
+          if (forward is! num || !forward.isFinite || forward <= 0) {
+            turtleError('INVALID_TURTLE_FORWARD', 'line.forward', 'Forward must be finite and positive');
+          }
+          toPt = (
+            x: start.x + math.cos(heading) * forward.toDouble(),
+            y: start.y + math.sin(heading) * forward.toDouble(),
+          );
+        } else {
+          toPt = resolveAnchorValue(lineSpec['to'], ctx) as Point2D;
+        }
       } else {
         // shorthand: - line: [x1, y1, x2, y2]
         final l = lineSpec as List;
@@ -2494,8 +2559,10 @@ List<PathResolvedSegment> parsePathSegments(
 
       final start = fromPt ?? lastPt;
       segments.add(LineSegment(start.x, start.y, toPt.x, toPt.y));
+      heading = math.atan2(toPt.y - start.y, toPt.x - start.x);
       lastPt = toPt;
     } else if (r.containsKey('arc')) {
+      heading = null;
       final arcSpec = r['arc'] as Map;
       final fromPt = arcSpec.containsKey('from')
           ? resolveAnchorValue(arcSpec['from'], ctx) as Point2D
@@ -2507,6 +2574,7 @@ List<PathResolvedSegment> parsePathSegments(
       if (arcSeg != null) segments.add(arcSeg);
       lastPt = toPt;
     } else if (r.containsKey('quadratic')) {
+      heading = null;
       final qSpec = r['quadratic'] as Map;
       final fromPt = qSpec.containsKey('from')
           ? resolveAnchorValue(qSpec['from'], ctx) as Point2D
@@ -2518,6 +2586,7 @@ List<PathResolvedSegment> parsePathSegments(
       );
       lastPt = toPt;
     } else if (r.containsKey('cubic')) {
+      heading = null;
       final cSpec = r['cubic'] as Map;
       final fromPt = cSpec.containsKey('from')
           ? resolveAnchorValue(cSpec['from'], ctx) as Point2D
@@ -2539,6 +2608,7 @@ List<PathResolvedSegment> parsePathSegments(
       );
       lastPt = toPt;
     }
+    index++;
   }
 
   return segments;

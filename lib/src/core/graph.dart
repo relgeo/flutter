@@ -440,6 +440,17 @@ List<String> getObjectDependencies(
       addRef(leader['to']);
     }
     collectFromPlace(obj['place'] as Map?, addRef);
+  } else if (const {'translate','rotate','scale','mirror','reverse'}.contains(type)) {
+    for(final key in ['target','by','angle','factor','axis','origin']) {addRef(obj[key]);}
+  } else if (type == 'offset' || type == 'sweep') {
+    addRef(obj['of']);
+    addRef(obj['distance']);
+    addRef(obj['width']);
+    addRef(obj['miterLimit']);
+    addRef(obj['result'] is Map ? obj['result']['pick'] : null);
+    addDeepDeps(obj['segments'], addRef);
+    collectFromPlace(obj['place'] as Map?, addRef);
+    addTransformDependencies(obj['transform'], addRef);
   } else if (type == 'boolean') {
     addRef(obj['shapes']);
     addRef(obj['base']);

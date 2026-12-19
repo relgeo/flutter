@@ -11,6 +11,7 @@ export 'src/geometry/transforms.dart';
 export 'src/geometry/utils.dart';
 export 'src/geometry/intersection.dart';
 export 'src/geometry/clipper_boolean.dart';
+export 'src/geometry/planar_offset_sweep.dart';
 export 'src/core/units.dart';
 export 'src/core/evaluator.dart';
 export 'src/core/graph.dart';
