@@ -108,6 +108,8 @@ scale
 translate
 reverse
 split
+offset
+sweep
 ```
 
 Catatan:

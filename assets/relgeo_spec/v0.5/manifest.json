@@ -3,10 +3,10 @@
   "specVersion": "0.5",
   "sourceDirectory": "spec/id",
   "assetDirectory": "assets/relgeo_spec/v0.5",
-  "revision": "f1c4c961518f717dfe853c4baed996fb5026cf8c",
-  "sourceUrl": "https://github.com/relgeo/spec/tree/f1c4c961518f717dfe853c4baed996fb5026cf8c/id",
+  "revision": "2890909db35ba63646260053a03c1e331d95875c",
+  "sourceUrl": "https://github.com/relgeo/spec/tree/2890909db35ba63646260053a03c1e331d95875c/id",
   "digestAlgorithm": "sha256",
-  "digest": "sha256:5f8af6ce58a748b198f5ac0f66d14ab0e160a34f577905eff51559212acdf652",
+  "digest": "sha256:63a38aae0519b53099469bffc2f238c2697f67877565577494f001554480f202",
   "fileCount": 35,
   "files": [
     {
@@ -71,13 +71,13 @@
     },
     {
       "path": "geometry/13-object-model.md",
-      "bytes": 3540,
-      "sha256": "7fce47dd967c864d89a7bc4f9d9e11078fe7ba603a19ecafaeb1abaa157c5485"
+      "bytes": 3553,
+      "sha256": "72ac85ffbd5a9024c2cb46a9e0d398a57fd5e5ad2d2d36753fd74531a9c80117"
     },
     {
       "path": "geometry/14-geometry-objects.md",
-      "bytes": 22414,
-      "sha256": "873e0c287ac35fa63fd637b6177e6c3773f9f911fd512f26853041ee724876bd"
+      "bytes": 26848,
+      "sha256": "a7fa3b8f333baf73db1da0643f66d3d535be31ed83e0ddaadace1e7d180e440d"
     },
     {
       "path": "geometry/15-composition-objects.md",

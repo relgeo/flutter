@@ -1451,4 +1451,65 @@ Implementasi boleh memakai aproksimasi lain, tetapi hasilnya sebaiknya tetap dek
 
 ---
 
+## 14.12 Offset dan Sweep 2D
+
+`offset` membentuk lintasan paralel pada jarak tertentu. `sweep` membentuk area 2D dari lintasan dan lebar geometris konstan. Keduanya bekerja dalam koordinat model. Skala scene dan view hanya memengaruhi penyajian.
+
+```rg
+objects:
+  wall:
+    type: sweep
+    segments:
+      - line: { from: A, to: B }
+      - line: { to: C }
+    width: 150mm
+    side: center
+    result: { mode: single }
+
+  inset:
+    type: offset
+    of: room
+    distance: 150mm
+    side: inside
+    result: { mode: single }
+```
+
+### Sumber
+
+Tepat satu dari `of` dan `segments` wajib diberikan. `of` adalah referensi objek, dengan mekanisme referensi yang sama seperti `clone.of`. Sumber dapat berupa line, arc, quadratic, cubic, path, polygon, rect, circle, ellipse, hasil Boolean, offset, atau sweep tunggal, serta clone dan operasi transformasi atas sumber yang didukung. Hasil collection harus dipilih melalui indeks terlebih dahulu.
+
+`segments` mengikuti kontrak `path.segments`. `closed` berlaku untuk segmen inline, default `false`. Jika `closed: true`, titik akhir harus berimpit dengan titik awal seperti pada path. Sumber `of` memakai status penutupannya sendiri.
+
+Setiap batas luar dan batas hole diproses sebagai lintasan. Status hole pada permukaan sumber tidak mengubah arah atau sisi lintasan. Untuk bentuk bawaan, arah lintasan adalah ccw dalam koordinat model sebelum transformasi. Path yang ditulis pengguna mempertahankan arahnya. Transformasi sumber diterapkan sebelum operasi, dan transformasi hasil diterapkan sesudahnya.
+
+### Offset
+
+`distance` wajib berupa panjang finite dan tidak negatif. `side` menerima `left`, `right`, `inside`, atau `outside`, dengan default `left`. Kiri dan kanan mengikuti arah lintasan. `inside` dan `outside` memerlukan lintasan tertutup sederhana dan tidak bergantung pada winding. Jarak nol mempertahankan lintasan.
+
+Penyusutan dapat memisahkan atau menghilangkan kontur. Semua kontur hasil yang benar-benar terpisah dipertahankan. Implementasi tidak boleh menyambung bagian yang terpisah secara artifisial. Sintaks lama `path.offset` tetap berlaku dengan kontraknya sendiri.
+
+### Sweep
+
+`width` wajib berupa panjang finite dan positif. `side` menerima `left`, `right`, atau `center`, dengan default `left`. Untuk `center`, masing-masing sisi bergeser sejauh setengah lebar. Lintasan tertutup disapu sepanjang batasnya dan dapat menyisakan hole.
+
+Pita yang bertumpuk, termasuk ketika lintasan memotong dirinya sendiri, digabung sebagai area proyeksi 2D. Lintasan sumber tetap dipertahankan. Tingkat ketinggian, profil arbitrer, dan lebar variabel berada di luar kontrak ini.
+
+### Sambungan dan ujung
+
+`join` menerima `miter` (default), `round`, dan `bevel`. Sudut dalam mengikuti perpotongan batas yang valid. Untuk sudut luar, miter memakai perpotongan perpanjangan batas, round memakai busur, dan bevel memakai garis penghubung.
+
+`miterLimit` adalah rasio finite minimal 1, default 4. Rasio memakai jarak dari titik sudut ke perpotongan dibagi jarak offset efektif. Jika rasio melebihi batas, miter memakai bevel. Nilai tersebut tidak mengubah sambungan round atau bevel.
+
+Pada sweep terbuka, `join` juga menentukan ujung. Round membentuk setengah lingkaran dengan radius `width / 2` pada titik tengah penampang. Bevel menghubungkan kedua batas pada ujung lintasan. Miter memperpanjang penampang sejauh `width / 2` sepanjang tangen keluar. Jika `miterLimit < √2`, ujung miter memakai bevel. Sweep tertutup tidak memiliki ujung.
+
+### Hasil dan presisi
+
+`result.mode` menerima `multi` (default) atau `single`. Multi menghasilkan collection berisi semua lintasan offset atau semua area sweep yang terpisah, termasuk collection kosong. Single memilih satu hasil. `result.pick` hanya berlaku untuk single, dengan default `first`, serta menerima `last` atau indeks integer. Indeks negatif dihitung dari akhir. Pemilihan hasil yang tidak tersedia menghasilkan error.
+
+Hasil sweep tunggal dan anak collection merupakan closed shape yang dapat dipakai sebagai operand Boolean. Hasil offset tertutup juga dapat digunakan sebagai closed shape. Urutan hasil tertutup mengikuti urutan kontur kanonik Boolean. Kontur offset terbuka mengikuti urutan sumber.
+
+Kurva diaproksimasi secara adaptif dengan batas deviasi maksimum 0,01 mm dalam koordinat model, mengikuti kontrak Boolean. Segmen degenerat dan sumber yang tidak dapat membentuk operasi valid menghasilkan diagnostik geometri.
+
+---
+
 [← 13. Object Model](13-object-model.md) &nbsp;|&nbsp; [↑ Index](README.md) &nbsp;|&nbsp; [15. Composition Objects →](15-composition-objects.md)
