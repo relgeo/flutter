@@ -4441,7 +4441,7 @@ ResolvedAnnotation resolveAnnotation(
 // Resolusi Nilai & Parameter (values.ts setara)
 // ─────────────────────────────────────────────
 
-Map<String, dynamic> resolveValues(
+Map<String, dynamic> resolveParameters(
   Map<dynamic, dynamic> doc,
   ResolveOptions options,
 ) {
@@ -4479,6 +4479,20 @@ Map<String, dynamic> resolveValues(
       }
     }
   }
+
+  return scalars;
+}
+
+Map<String, dynamic> resolveValues(
+  Map<dynamic, dynamic> doc,
+  ResolveOptions options,
+) {
+  final targetUnit =
+      options.targetUnit ??
+      (doc['scene']?['unit'] != null
+          ? LengthUnit.values.byName(doc['scene']['unit'].toString())
+          : LengthUnit.px);
+  final scalars = resolveParameters(doc, options);
 
   // 2. Constants
   if (doc.containsKey('constants')) {
@@ -4896,7 +4910,9 @@ ResolvedScene resolveGeometry(
   ResolveOptions? options,
 ]) {
   final opt = options ?? ResolveOptions();
-  final prepared = prepareTargetEffects(doc);
+  // Target identities affect the dependency graph, so resolve their inputs
+  // with the same profile and override precedence before lowering effects.
+  final prepared = prepareTargetEffects(doc, null, resolveParameters(doc, opt));
   doc = prepared.doc;
   final sceneBlock = doc['scene'] as Map?;
   final targetUnit =
