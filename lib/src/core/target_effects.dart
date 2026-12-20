@@ -32,6 +32,7 @@ Never _effectError(String message, String path) {
 PreparedTargetEffects prepareTargetEffects(
   Map<dynamic, dynamic> doc, [
   Map<String, dynamic>? externalObjects,
+  Map<String, dynamic>? parameterValues,
 ]) {
   final original = Map<String, dynamic>.from(doc['objects'] ?? {});
   final objects = Map<String, dynamic>.from(original);
@@ -102,6 +103,9 @@ PreparedTargetEffects prepareTargetEffects(
 
   dynamic parameterValue(dynamic value) {
     if (value is! String) return value;
+    if (parameterValues != null && parameterValues.containsKey(value)) {
+      return parameterValues[value];
+    }
     final p = (doc['parameters'] as Map?)?[value];
     return p is Map && p.containsKey('default') ? p['default'] : value;
   }

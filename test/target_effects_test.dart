@@ -19,6 +19,101 @@ String fixtureText() => sharedFixtureFile(
 ).readAsStringSync();
 
 void main() {
+  test('target bindings use effective global profiles and overrides', () {
+    const source = '''
+version: 0.5
+scene: { unit: mm }
+parameters:
+  selected: { type: objectRef, default: plateA }
+profiles:
+  alternate: { selected: plateB }
+components:
+  cutter:
+    parameters:
+      host: { type: objectRef }
+    objects:
+      hole: { type: circle, center: [10mm, 10mm], radius: 2mm, meta: { visible: false } }
+    effects:
+      cut: { operation: subtract, target: host, tools: [hole] }
+objects:
+  plateA: { type: rect, size: [20mm, 20mm] }
+  plateB: { type: rect, size: [20mm, 20mm] }
+  cutter1: { type: component, use: cutter, params: { host: selected } }
+''';
+    final cases = [
+      (ResolveOptions(), 'plateA', 'plateB'),
+      (ResolveOptions(profile: 'alternate'), 'plateB', 'plateA'),
+      (ResolveOptions(overrides: {'selected': 'plateB'}), 'plateB', 'plateA'),
+      (
+        ResolveOptions(profile: 'alternate', overrides: {'selected': 'plateA'}),
+        'plateA',
+        'plateB',
+      ),
+    ];
+    final nested = source
+        .replaceFirst('objects:\n  plateA:', '''  wrapper:
+    parameters: { host: { type: objectRef } }
+    objects:
+      inner: { type: component, use: cutter, params: { host: host } }
+objects:
+  plateA:''')
+        .replaceFirst(
+          'use: cutter, params: { host: selected }',
+          'use: wrapper, params: { host: selected }',
+        );
+    for (final text in [source, nested]) {
+      final doc = loadYaml(text) as Map;
+      for (final (options, target, other) in cases) {
+        final scene = resolveGeometry(doc, options);
+        expect(scene.objects[target], isA<ResolvedBoolean>());
+        expect((scene.objects[target] as ResolvedBoolean).holes, hasLength(1));
+        expect(scene.objects[other], isA<ResolvedRect>());
+      }
+    }
+    final arraySource = source
+        .replaceFirst(
+          'selected: { type: objectRef, default: plateA }',
+          'selected: { type: array, default: [plateA] }',
+        )
+        .replaceFirst(
+          'alternate: { selected: plateB }',
+          'alternate: { selected: [plateA, plateB] }',
+        )
+        .replaceFirst('host: { type: objectRef }', 'host: { type: array }');
+    final arrayDoc = loadYaml(arraySource) as Map;
+    final arrayProfile = resolveGeometry(
+      arrayDoc,
+      ResolveOptions(profile: 'alternate'),
+    );
+    for (final target in ['plateA', 'plateB']) {
+      expect(
+        (arrayProfile.objects[target] as ResolvedBoolean).holes,
+        hasLength(1),
+      );
+    }
+    final arrayOverride = resolveGeometry(
+      arrayDoc,
+      ResolveOptions(
+        profile: 'alternate',
+        overrides: {
+          'selected': ['plateB'],
+        },
+      ),
+    );
+    expect(arrayOverride.objects['plateA'], isA<ResolvedRect>());
+    expect(
+      (arrayOverride.objects['plateB'] as ResolvedBoolean).holes,
+      hasLength(1),
+    );
+    expect(
+      () => resolveGeometry(
+        loadYaml(source) as Map,
+        ResolveOptions(overrides: {'selected': 'missing'}),
+      ),
+      throwsA(isA<SceneContractException>()),
+    );
+  });
+
   test('component target effects work without workspace fixtures', () {
     final doc =
         loadYaml('''
