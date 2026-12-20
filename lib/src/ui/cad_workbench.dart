@@ -18,6 +18,7 @@ import 'workbench_document_controller.dart';
 import 'workbench_editor_controller.dart';
 import 'workbench_document_session.dart';
 import '../features/workbench_feature_surfaces.dart';
+import '../features/inspector/component_target_bindings.dart';
 import '../features/preview/workbench_preview_target.dart';
 import 'workbench_navbar.dart';
 import 'workbench_commands.dart';
@@ -982,6 +983,36 @@ objects:
     });
   }
 
+  String? _setComponentEffectTarget(
+    String componentId,
+    String parameter,
+    Object value,
+  ) {
+    try {
+      final source = setComponentEffectTargetBinding(
+        _editorController.text,
+        componentId,
+        parameter,
+        value,
+      );
+      final document = loadYaml(source);
+      if (document is! Map) return 'The document must be a YAML mapping.';
+      resolveGeometry(
+        document,
+        ResolveOptions(
+          mode: 'validate',
+          overrides: _paramOverrides,
+          targetUnit: _targetUnit,
+        ),
+      );
+      _editorController.applyAgentSource(source);
+      _compileDSL(source);
+      return null;
+    } catch (error) {
+      return error.toString();
+    }
+  }
+
   void _compileDSL(String code) {
     _compileDebounce?.cancel();
     _compileDebounce = null;
@@ -1315,6 +1346,8 @@ objects:
             themeTokens: Theme.of(context).extension<RelGeoThemeExtension>(),
             selectedObjectId: _selectionController.selectedObjectId,
             onSelectObject: _selectionController.select,
+            source: _editorController.text,
+            onSetEffectTarget: _setComponentEffectTarget,
           ),
           onClose: () =>
               _layoutController.closePanel(WorkbenchPanelId.inspector),

@@ -3,6 +3,7 @@ import 'package:relgeo_flutter/relgeo_flutter.dart';
 
 import '../../ui/relgeo_theme_extension.dart';
 import '../../ui/workbench_visual_profile.dart';
+import 'component_target_bindings.dart';
 
 /// Composition-facing snapshot for the inspector feature.
 class WorkbenchInspectorContract {
@@ -15,6 +16,8 @@ class WorkbenchInspectorContract {
     required this.themeTokens,
     this.selectedObjectId,
     this.onSelectObject,
+    this.source,
+    this.onSetEffectTarget,
   });
 
   final ResolvedScene? scene;
@@ -25,4 +28,6 @@ class WorkbenchInspectorContract {
   final RelGeoThemeExtension? themeTokens;
   final String? selectedObjectId;
   final ValueChanged<String>? onSelectObject;
+  final String? source;
+  final SetComponentEffectTarget? onSetEffectTarget;
 }

@@ -7,6 +7,8 @@ import '../../ui/workbench_visual_profile.dart';
 import '../../ui/workbench_motion.dart';
 import '../../ui/keyboard_activatable.dart';
 import '../../ui/workbench_panel_interaction.dart';
+import 'component_target_bindings.dart';
+import 'component_target_controls.dart';
 
 // ─────────────────────────────────────────────
 // Inspector Panel — Tab Objects / Values / Errors / BOM
@@ -24,6 +26,8 @@ class InspectorPanel extends StatefulWidget {
   final VoidCallback? onFloat;
   final String? selectedObjectId;
   final ValueChanged<String>? onSelectObject;
+  final String? source;
+  final SetComponentEffectTarget? onSetEffectTarget;
 
   const InspectorPanel({
     super.key,
@@ -37,6 +41,8 @@ class InspectorPanel extends StatefulWidget {
     this.onFloat,
     this.selectedObjectId,
     this.onSelectObject,
+    this.source,
+    this.onSetEffectTarget,
   });
 
   @override
@@ -248,6 +254,11 @@ class _InspectorPanelState extends State<InspectorPanel>
 
   Widget _buildObjectDetails(ResolvedObject obj) {
     final rows = <_DetailRow>[];
+    final sourceType = authoredObjectType(widget.source, obj.id);
+    final resolvedType = _typeLabel(obj).toLowerCase();
+    if (sourceType != null && sourceType != resolvedType) {
+      rows.add(_DetailRow('Source → Resolved', '$sourceType → $resolvedType'));
+    }
     final unit = widget.targetUnit;
     String fmt(double? v) => v != null ? v.toStringAsFixed(2) : '?';
 
@@ -383,6 +394,9 @@ class _InspectorPanelState extends State<InspectorPanel>
         if (obj.anchors.isNotEmpty) {
           rows.add(_DetailRow('Exports', obj.anchors.keys.join(', ')));
         }
+        for (final entry in obj.effectSummaries.entries) {
+          rows.add(_DetailRow('Effect ${entry.key}', entry.value));
+        }
       case ResolvedClone(:final children, :final of):
         rows.addAll([
           _DetailRow('Clone of', of),
@@ -411,6 +425,16 @@ class _InspectorPanelState extends State<InspectorPanel>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (obj is ResolvedComponent &&
+            widget.source != null &&
+            widget.scene != null &&
+            widget.onSetEffectTarget != null)
+          ComponentTargetControls(
+            source: widget.source!,
+            scene: widget.scene!,
+            componentId: obj.id,
+            onSetTarget: widget.onSetEffectTarget!,
+          ),
         for (final row in rows)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 3),

@@ -9,6 +9,7 @@ import 'dart:math' as math;
 import '../geometry/types.dart';
 import '../geometry/utils.dart' as geom;
 import '../geometry/intersection.dart';
+import '../geometry/clipper_boolean.dart';
 import '../geometry/transforms.dart' as tfm;
 import 'units.dart';
 
@@ -1199,6 +1200,20 @@ class Evaluator {
 
   double getPerimeterFromObject(ResolvedObject obj, String label) {
     switch (obj) {
+      case ResolvedCollection(:final children):
+        return children.fold<double>(0, (sum, id) {
+          final child = context.objects?[id];
+          if (child == null) throw Exception('Unknown collection child: $id');
+          return sum + getPerimeterFromObject(child, id);
+        });
+      case ResolvedBoolean(:final segments, :final holes):
+        return [
+          ...segments,
+          for (final hole in holes) ...hole.segments,
+        ].fold<double>(
+          0,
+          (sum, segment) => sum + getLengthFromSegment(segment, label),
+        );
       case ResolvedRect():
       case ResolvedCircle():
       case ResolvedEllipse():
@@ -1267,6 +1282,19 @@ class Evaluator {
 
   double getAreaFromObject(ResolvedObject obj, String label) {
     switch (obj) {
+      case ResolvedCollection(:final children):
+        return children.fold<double>(0, (sum, id) {
+          final child = context.objects?[id];
+          if (child == null) throw Exception('Unknown collection child: $id');
+          return sum + getAreaFromObject(child, id);
+        });
+      case ResolvedBoolean():
+        final shape = normalizeClosedShape(obj, context.objects);
+        return geom.polygonArea(shape.outer) -
+            (shape.holes ?? []).fold<double>(
+              0,
+              (sum, ring) => sum + geom.polygonArea(ring),
+            );
       case ResolvedRect(:final width, :final height):
         return width * height;
       case ResolvedCircle(:final radius):

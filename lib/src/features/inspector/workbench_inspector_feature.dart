@@ -30,6 +30,8 @@ class WorkbenchInspectorFeature extends StatelessWidget {
       themeTokens: contract.themeTokens,
       selectedObjectId: contract.selectedObjectId,
       onSelectObject: contract.onSelectObject,
+      source: contract.source,
+      onSetEffectTarget: contract.onSetEffectTarget,
       onClose: onClose,
       onFloat: onFloat,
     );
