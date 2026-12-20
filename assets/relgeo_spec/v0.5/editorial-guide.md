@@ -110,6 +110,13 @@ Contoh yang diutamakan:
 
 ---
 
+### Penamaan Tipe DSL
+
+Nama tipe parameter kanonis memakai huruf kecil di awal dan `camelCase`
+untuk kata berikutnya, tanpa tanda hubung atau garis bawah. Alias lama
+hanya boleh dipertahankan untuk kompatibilitas yang didokumentasikan.
+Perubahan nama harus diselaraskan dengan validator, schema, dan pengujian.
+
 ## 5. Aturan Link dan Navigasi
 
 1. gunakan relative links di dalam dokumen

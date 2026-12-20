@@ -3,10 +3,10 @@
   "specVersion": "0.5",
   "sourceDirectory": "spec/id",
   "assetDirectory": "assets/relgeo_spec/v0.5",
-  "revision": "2890909db35ba63646260053a03c1e331d95875c",
-  "sourceUrl": "https://github.com/relgeo/spec/tree/2890909db35ba63646260053a03c1e331d95875c/id",
+  "revision": "18b1615cff0fc5caa1a6d1ea4062cd8c2fcd7393",
+  "sourceUrl": "https://github.com/relgeo/spec/tree/18b1615cff0fc5caa1a6d1ea4062cd8c2fcd7393/id",
   "digestAlgorithm": "sha256",
-  "digest": "sha256:63a38aae0519b53099469bffc2f238c2697f67877565577494f001554480f202",
+  "digest": "sha256:4dd4d56067d927d617defa9fbf1f6836abb9964542864bf1627482d34aaa3ff5",
   "fileCount": 35,
   "files": [
     {
@@ -66,8 +66,8 @@
     },
     {
       "path": "editorial-guide.md",
-      "bytes": 8859,
-      "sha256": "a5450f60c16007fcaca605e85272b524befa627723ae75c587f23db3f1549cec"
+      "bytes": 9171,
+      "sha256": "5aa35b42e01e00dd0ee44b24df522b32c5664ce2951ff0ec8a15aaa93e52f6fc"
     },
     {
       "path": "geometry/13-object-model.md",
@@ -76,23 +76,23 @@
     },
     {
       "path": "geometry/14-geometry-objects.md",
-      "bytes": 26848,
-      "sha256": "a7fa3b8f333baf73db1da0643f66d3d535be31ed83e0ddaadace1e7d180e440d"
+      "bytes": 26847,
+      "sha256": "ca3ea4f9e39e55c987e275ed4d2ff9476cd5765c58a05edb7c0a44175f29842f"
     },
     {
       "path": "geometry/15-composition-objects.md",
-      "bytes": 12465,
-      "sha256": "227323caf66726f4de24e319a1257d09ac4f414466d11da0be179ed897b9ad0e"
+      "bytes": 15179,
+      "sha256": "d5560099aa961c31756788e50b9b9f1c40c3896e1946f99575508d8a97fcee18"
     },
     {
       "path": "geometry/16-collection-objects.md",
-      "bytes": 17440,
-      "sha256": "7ff53aaa5777407181cdb5064ccacd09e4f85890a7ba9a3ed78339f410e45cc4"
+      "bytes": 17439,
+      "sha256": "ca5386c09a70852dd0197d211100d4f745150cae4f08ceea69812110898696eb"
     },
     {
       "path": "geometry/17-placement.md",
-      "bytes": 5428,
-      "sha256": "2f4ca45dc64ea29e6bc428832e66a907aa5385a9b65e3d8e9ce196d90db61378"
+      "bytes": 5426,
+      "sha256": "fe3f720130acd650f46fc8300b6ec924dd3cf1572aae030a0140ec0ee667bf2b"
     },
     {
       "path": "geometry/18-anchors.md",
@@ -106,8 +106,8 @@
     },
     {
       "path": "geometry/20-geometry-queries.md",
-      "bytes": 10862,
-      "sha256": "0a307eef012f080ce03312f281e6af923343ad3a96a7fef9d02a483c2dd99b2b"
+      "bytes": 10859,
+      "sha256": "9be3287968534961d3334ac1d3f69d3c877da837d59b3187d699f06c8e90cf4b"
     },
     {
       "path": "geometry/21-constraints.md",
@@ -151,8 +151,8 @@
     },
     {
       "path": "syntax/07-type-system.md",
-      "bytes": 7567,
-      "sha256": "90e5b77fbc8e8107bc30536ed115b6d3d4ee3181ee8b5808ed76abea42589d2f"
+      "bytes": 8328,
+      "sha256": "aad5c2a4a8e652a8ab499c9d050ce8e961ccb585a94137e8c54800dfb2b13c77"
     },
     {
       "path": "syntax/08-parameters.md",

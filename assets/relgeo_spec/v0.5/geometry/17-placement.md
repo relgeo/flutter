@@ -215,7 +215,7 @@ objects:
 
 Target path-like geometry.
 
-Termasuk `line`, `arc`, `circle`, `ellipse`, `rect`, `path`, `polygon`, dan result geometry operation yang tetap kompatibel dengan `path-ref`.
+Termasuk `line`, `arc`, `circle`, `ellipse`, `rect`, `path`, `polygon`, dan result geometry operation yang tetap kompatibel dengan `pathRef`.
 
 #### t
 
@@ -300,7 +300,7 @@ Resolver akan:
 
 Surface ini juga menjadi dasar positioning untuk `repeat.along` saat item memakai context seperti `item.frame`.
 
-Karena `ellipse` kompatibel dengan `path-ref`, semantics yang sama berlaku saat target lintasan adalah `ellipse`.
+Karena `ellipse` kompatibel dengan `pathRef`, semantics yang sama berlaku saat target lintasan adalah `ellipse`.
 
 ---
 

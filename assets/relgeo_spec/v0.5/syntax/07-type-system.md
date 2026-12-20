@@ -213,7 +213,18 @@ multi-result boolean
 
 ---
 
-### path-ref
+### pathRef
+
+Nama kanonis tipe ini adalah `pathRef`. Ejaan lama `path-ref` tetap diterima
+sebagai alias kompatibilitas untuk dokumen yang sudah ada. Penulisan baru
+menggunakan `pathRef`.
+
+```rg
+parameters:
+  outline:
+    type: pathRef
+    default: boundary
+```
 
 Referensi ke geometri berbasis lintasan. Digunakan sebagai parameter untuk `on.path`, `on.frame`, query seperti `pointAt`, `tangentAt`, `frameAt`, dll.
 
@@ -231,15 +242,15 @@ objects:
     type: rect
     on:
       path:
-        ref: outline   # outline adalah path-ref
+        ref: outline   # outline adalah pathRef
         t: 0.5
 ```
 
-Jika sebuah geometry operation object menghasilkan surface lintasan yang kompatibel, result tersebut juga sah diperlakukan sebagai `path-ref`.
+Jika sebuah geometry operation object menghasilkan surface lintasan yang kompatibel, result tersebut juga sah diperlakukan sebagai `pathRef`.
 
 Khusus untuk `split`:
 
-1. jika `pick: first | last` dipakai, hasil tunggalnya sah diperlakukan sebagai `path-ref`
+1. jika `pick: first | last` dipakai, hasil tunggalnya sah diperlakukan sebagai `pathRef`
 2. jika `pick` tidak dipakai, hasilnya adalah `collection` yang item-itemnya masing-masing tetap path-like
 
 Catatan:
@@ -266,6 +277,19 @@ objects:
         ref: rightArc
         t: 0.5
 ```
+
+---
+
+### objectRef
+
+Referensi ke identity objek RelGeo. Nilainya adalah nama objek yang tidak
+kosong dan harus dapat di-resolve pada scope yang berlaku. Referensi menjaga
+identity objek dan tidak menyalin geometrinya. Kelayakan geometri diperiksa
+oleh operasi yang menggunakan referensi tersebut.
+
+Pada parameter komponen, nilai dapat diberikan melalui `params`. Parameter
+tanpa default wajib diisi pada instance. `array` dan `collection` dapat membawa
+referensi objek untuk efek komponen sesuai kontrak Component.
 
 ---
 

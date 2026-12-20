@@ -278,6 +278,70 @@ objects:
 9. Tooling boleh menampilkan object internal atau `derived` lokal sebagai data inspection, tetapi itu tidak otomatis menjadikannya API publik.
 10. Dalam mode component tertutup, hanya `exports` yang menjadi surface normatif untuk referensi lintas-scope.
 
+### Target Effects
+
+Definisi component dapat mendeklarasikan `effects` bernama. Setiap efek
+memiliki `operation`, `target`, dan `tools`. `target` merujuk nama parameter
+component bertipe `objectRef`, array referensi, atau collection referensi.
+Nama parameter bebas dipilih pembuat component. `tools` adalah daftar tidak
+kosong berisi referensi objek geometri internal component. Referensi internal
+ini tidak memerlukan `exports`. Akses dari luar component tetap mengikuti
+aturan export yang ada.
+
+```rg
+components:
+  clamp:
+    parameters:
+      diameter: { type: length, default: 8mm }
+      host: { type: objectRef }
+    objects:
+      hole:
+        type: circle
+        radius: diameter / 2
+    effects:
+      mountingHole:
+        operation: subtract
+        target: host
+        tools: [hole]
+
+objects:
+  plate:
+    type: rect
+    size: [120mm, 70mm]
+  clamp1:
+    type: component
+    use: clamp
+    params: { diameter: 8mm, host: plate }
+    place: { center: plate.center }
+```
+
+Aturan efek
+
+1. Operasi yang didukung adalah `union` dan `subtract`. Target dan alat
+   harus memenuhi batas ClosedShape Boolean 2D. Parameter target tanpa default
+   wajib diikat pada instance. Referensi yang hilang atau tidak valid menghasilkan
+   diagnostic pada binding atau efek terkait.
+2. Placement dan binding target independen. Alat mengikuti transform instance
+   dan transform internalnya tepat satu kali dalam ruang koordinat target.
+3. Array dan collection target diproses secara independen per objek. Referensi
+   target duplikat dalam satu binding ditolak. Collection target memuat
+   referensi objek, bukan gabungan geometri implisit.
+4. Geometri sumber target dipertahankan untuk anchor dan placement. Efek
+   menghasilkan geometri turunan dengan identity target yang stabil. Query
+   geometri seperti `area(plate)` dan ekspor membaca hasil. Anchor seperti
+   `plate.center` membaca sumber.
+5. Untuk setiap target, gabungkan seluruh alat `union` dengan sumber dahulu,
+   lalu kurangi seluruh alat `subtract`. Urutan deklarasi tidak mengubah hasil.
+   Hasil kosong atau multipart mengikuti kontrak Boolean `multi`.
+6. Hasil mengikuti metadata dan visibility target. Geometri component tetap
+   memiliki metadata dan visibility sendiri. Visibility alat tidak menonaktifkan
+   efek. Siklus dependensi dan operasi invalid dilaporkan melalui diagnostics.
+7. Efek pada component bertingkat dapat mengikat parameter dari component
+   induk atau objek lokal pada scope induk. Transform tiap instance diterapkan
+   sekali, dari geometri internal menuju scope pemanggil.
+8. Bounds untuk placement component yang menggunakan efek mencakup geometri
+   internal yang tersembunyi. Menyembunyikan alat tidak mengubah posisi efek.
+
 ---
 
 ## 15.4 Geometry Operation Objects
@@ -368,7 +432,7 @@ objects:
 
 Semantics minimum aktif v0.5:
 
-1. `target` hanya boleh berupa geometri `path-ref` yang didukung
+1. `target` hanya boleh berupa geometri `pathRef` yang didukung
 2. bentuk awal yang dibakukan adalah `at: point`
 3. titik `at` harus benar-benar berada pada target; engine tidak boleh diam-diam memproyeksikan atau mencari titik terdekat
 4. tanpa `pick`, hasil `split` dibaca sebagai collection berisi dua bagian traversal berurutan
@@ -435,11 +499,11 @@ Prinsip minimum:
 Contoh arah yang diharapkan:
 
 ```txt
-rotate(line)       -> line-like path-ref
+rotate(line)       -> line-like pathRef
 translate(circle)  -> circle-like ClosedShape
-reverse(path)      -> path-ref
+reverse(path)      -> pathRef
 mirror(polygon)    -> ClosedShape
-split(path)        -> collection<path-like> | path-ref
+split(path)        -> collection<path-like> | pathRef
 ```
 
 ### Anchors
