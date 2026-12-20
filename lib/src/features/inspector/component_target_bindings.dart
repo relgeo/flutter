@@ -8,6 +8,18 @@ import '../../geometry/types.dart';
 typedef SetComponentEffectTarget =
     String? Function(String componentId, String parameter, Object value);
 
+String? authoredObjectType(String? source, String id) {
+  if (source == null) return null;
+  try {
+    final document = loadYaml(source);
+    final objects = document is Map ? document['objects'] : null;
+    final object = objects is Map ? objects[id] : null;
+    return object is Map ? object['type']?.toString() : null;
+  } on YamlException {
+    return null;
+  }
+}
+
 /// Returns the document-level closed shapes and collections usable as targets.
 List<String> componentEffectTargetCandidates(
   Map document,

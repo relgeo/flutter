@@ -254,6 +254,11 @@ class _InspectorPanelState extends State<InspectorPanel>
 
   Widget _buildObjectDetails(ResolvedObject obj) {
     final rows = <_DetailRow>[];
+    final sourceType = authoredObjectType(widget.source, obj.id);
+    final resolvedType = _typeLabel(obj).toLowerCase();
+    if (sourceType != null && sourceType != resolvedType) {
+      rows.add(_DetailRow('Source → Resolved', '$sourceType → $resolvedType'));
+    }
     final unit = widget.targetUnit;
     String fmt(double? v) => v != null ? v.toStringAsFixed(2) : '?';
 

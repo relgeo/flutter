@@ -38,6 +38,9 @@ class ComponentTargetControls extends StatelessWidget {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  const Text(
+                    'Updates the source binding. Placement stays unchanged.',
+                  ),
                   for (final id in candidates)
                     CheckboxListTile(
                       title: Text(id),

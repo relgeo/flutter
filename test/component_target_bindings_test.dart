@@ -67,6 +67,7 @@ void main() {
   test('filters targets and rejects invalid edits', () {
     final document = loadYaml(source) as Map;
     final scene = resolveGeometry(document);
+    expect(authoredObjectType(source, 'plate'), 'rect');
     expect(componentEffectTargetCandidates(document, scene, 'clamp1'), [
       'plate',
       'other',
@@ -89,7 +90,9 @@ void main() {
       'params: { host: plate } # keep this comment',
       'params:\n      host:\n        - plate\n        - other\n      extra: 3',
     );
-    final next = setComponentEffectTargetBinding(block, 'clamp1', 'host', ['other']);
+    final next = setComponentEffectTargetBinding(block, 'clamp1', 'host', [
+      'other',
+    ]);
     expect(next, contains('["other"]\n      extra: 3'));
     expect(() => loadYaml(next), returnsNormally);
   });
