@@ -200,8 +200,8 @@ point
 Semantik:
 
 1. argumen pertama harus `point`
-2. argumen kedua harus `length`
-3. argumen ketiga harus `angle`
+2. argumen kedua berupa `length` atau angka dalam `scene.unit`
+3. argumen ketiga berupa angka radian atau literal sudut
 4. hasil dibaca sebagai titik pada jarak radius dari pusat ke arah sudut yang diberikan
 
 ---
@@ -255,6 +255,9 @@ point
 
 `pointAt(...)` sah dipakai untuk object yang kompatibel dengan `pathRef`, termasuk `line`, `arc`, `circle`, `ellipse`, `rect`, `path`, `polygon`, dan result geometry operation yang tetap path-like.
 
+Parameter `t` untuk `pointAt`, `tangentAt`, `normalAt`, dan `frameAt`
+berupa number tanpa satuan dalam rentang inklusif `[0,1]`.
+
 ---
 
 ## 20.12 tangentAt
@@ -296,7 +299,7 @@ vector
 Menghasilkan point terdekat pada geometri.
 
 ```rg
-closestPoint(path1, P)
+closestPoint(P, path1)
 ```
 
 Hasil:
@@ -417,7 +420,7 @@ aturan mode di bawah berlaku.
 | --- | --- | --- | --- |
 | `line-line` | raw, implicit single, `first`, `last`, `index`, `nearest`, `farthest` | 0 atau 1 titik; parallel/coincident menghasilkan empty | `NO_INTERSECTION`, selector errors, invalid input |
 | `circle-line`, `arc-line` | raw, semua selector | 0, 1 (tangent), atau 2 titik; urutan canonical | `NO_INTERSECTION`, selector errors, invalid input |
-| `circle-circle`, `arc-circle`, `arc-arc` | raw, semua selector | 0, 1 (tangent), atau 2 titik; arc difilter sesuai angular bounds | `NO_INTERSECTION`, selector errors, invalid input |
+| `circle-circle`, `arc-circle`, `arc-arc` | raw, semua selector | 0–2 titik untuk lingkaran dalam ruang yang sama; hingga 4 setelah transformasi affine nonuniform; arc difilter menurut rentang sudut lokal | `NO_INTERSECTION`, selector errors, invalid input |
 | `line-path`, `line-polygon`, `line-rect` | raw, semua selector | 0..N titik dari segment target; endpoint duplicate dideduplikasi | `NO_INTERSECTION`, selector errors, invalid input |
 | `circle-path`, `circle-polygon`, `circle-rect` | raw, semua selector | 0..N titik dari segment target; canonical order | `NO_INTERSECTION`, selector errors, invalid input |
 | `arc-path`, `arc-polygon`, `arc-rect` | raw, semua selector | 0..N titik yang lolos angular bounds; canonical order | `NO_INTERSECTION`, selector errors, invalid input |
@@ -427,6 +430,12 @@ aturan mode di bawah berlaku.
 `quadratic`, `cubic`, dan sebagian pasangan campuran diproses melalui sampling
 deterministik. Sampling adalah perilaku package saat ini, bukan janji error
 bound universal untuk DSL atau parity lintas host.
+
+Transformasi objek dan grup berlaku sebelum intersection. Batas melingkar yang
+berubah menjadi elips akibat skala nonuniform tetap diinterseksikan pada ruang
+query yang sama, termasuk busur pada path. Kandidat disaring menurut rentang
+sudut pada koordinat lokal masing-masing busur. Batas yang berimpit tidak
+menghasilkan titik diskret. Transformasi dengan skala nol tidak dapat dibalik.
 
 ### 20.18.2 Selector and result modes
 
@@ -501,7 +510,11 @@ Catatan:
 
 ## 20.20 tAtLength
 
-Mengubah panjang lintasan menjadi parameter t.
+Mengubah panjang lintasan menjadi parameter t. Jarak harus finite dalam
+rentang 0 sampai panjang lintasan. Untuk lintasan nondegenerat, kedua ujung
+menghasilkan 0 dan 1. Lintasan dengan panjang nol menghasilkan diagnostik.
+Panjang parsial harus mengikuti parameterisasi `pointAt`, termasuk pada
+elips. Target galat panjang adalah `1e-6 scene.unit + 1e-6 * length(path)`.
 
 Query ini menjadi fondasi distribusi berbasis panjang pada `repeat.along`, terutama untuk mode `uniform-length` dan `fixed-distance`.
 
