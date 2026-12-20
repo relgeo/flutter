@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import '../geometry/bezier_length.dart' as bez;
 import '../geometry/types.dart';
 import '../geometry/transforms.dart';
 import '../geometry/utils.dart' as geom;
@@ -6,6 +7,7 @@ import '../geometry/clipper_boolean.dart';
 import '../geometry/path_modifiers.dart' as pm;
 import 'units.dart';
 import 'evaluator.dart';
+import '../geometry/ellipse_length.dart';
 import 'graph.dart';
 import 'planar_resolver.dart';
 import 'constraints.dart' as cst;
@@ -100,6 +102,7 @@ class ResolveContext {
   final String mode;
   final TextMetricsProvider textMetrics;
   final Map<dynamic, dynamic> doc;
+  final Map<String, String> scalarTypes;
   String? currentObjectId;
 
   ResolveContext({
@@ -110,12 +113,15 @@ class ResolveContext {
     required this.mode,
     required this.textMetrics,
     required this.doc,
+    this.scalarTypes = const {},
     this.currentObjectId,
   });
 }
 
 /// Implementasi EvalContext yang menghubungkan Evaluator matematika ke resolusi anchor geometri.
 class ResolverEvalContext implements EvalContext {
+  @override
+  String? get currentObjectId => ctx.currentObjectId;
   @override
   final Map<String, dynamic> scalars;
   @override
@@ -135,6 +141,30 @@ class ResolverEvalContext implements EvalContext {
   @override
   TypedValue? get(String name) {
     if (scalars.containsKey(name)) {
+      final parameters = ctx.doc['parameters'];
+      final parameter = parameters is Map ? parameters[name] : null;
+      final type =
+          ctx.scalarTypes[name] ??
+          (parameter is Map ? parameter['type'] : null);
+      if (type is String &&
+          const {
+            'number',
+            'length',
+            'point',
+            'vector',
+            'object',
+            'array',
+            'collection',
+            'frame2d',
+            'bbox2d',
+            'boolean',
+            'string',
+          }.contains(type)) {
+        return TypedValue(type: type, value: scalars[name]);
+      }
+      if (type == 'length' && scalars[name] is num) {
+        return TypedValue(type: 'length', value: scalars[name]);
+      }
       return wrap(scalars[name]);
     }
     if (objects.containsKey(name)) {
@@ -260,19 +290,29 @@ class ResolverEvalContext implements EvalContext {
       final arg = args[0];
       if (arg.type == 'array' && arg.value is List) {
         final list = arg.value as List;
-        if (list.isEmpty) throw Exception('first() called on empty list');
+        if (list.isEmpty) {
+          throw Exception(
+            'INVALID_COLLECTION_ACCESS: first() called on empty list',
+          );
+        }
         return wrap(list.first);
       }
       final val = arg.value;
       if (val is ResolvedCollection) {
         if (val.children.isEmpty) {
-          throw Exception('first() called on empty collection');
+          throw Exception(
+            'INVALID_COLLECTION_ACCESS: first() called on empty collection',
+          );
         }
         final childObj = objects[val.children.first];
         if (childObj != null) return wrap(childObj);
       }
       if (val is List) {
-        if (val.isEmpty) throw Exception('first() called on empty list');
+        if (val.isEmpty) {
+          throw Exception(
+            'INVALID_COLLECTION_ACCESS: first() called on empty list',
+          );
+        }
         return wrap(val.first);
       }
       throw Exception('first() argument must be a list or collection');
@@ -283,19 +323,29 @@ class ResolverEvalContext implements EvalContext {
       final arg = args[0];
       if (arg.type == 'array' && arg.value is List) {
         final list = arg.value as List;
-        if (list.isEmpty) throw Exception('last() called on empty list');
+        if (list.isEmpty) {
+          throw Exception(
+            'INVALID_COLLECTION_ACCESS: last() called on empty list',
+          );
+        }
         return wrap(list.last);
       }
       final val = arg.value;
       if (val is ResolvedCollection) {
         if (val.children.isEmpty) {
-          throw Exception('last() called on empty collection');
+          throw Exception(
+            'INVALID_COLLECTION_ACCESS: last() called on empty collection',
+          );
         }
         final childObj = objects[val.children.last];
         if (childObj != null) return wrap(childObj);
       }
       if (val is List) {
-        if (val.isEmpty) throw Exception('last() called on empty list');
+        if (val.isEmpty) {
+          throw Exception(
+            'INVALID_COLLECTION_ACCESS: last() called on empty list',
+          );
+        }
         return wrap(val.last);
       }
       throw Exception('last() argument must be a list or collection');
@@ -411,7 +461,7 @@ dynamic getAnchorValue(ResolvedObject obj, String anchor, ResolveContext ctx) {
   dynamic val = getRawAnchorValue(obj, anchor, ctx);
 
   // Aturan Koordinat Ruang Lokal (Local Coordinate Space)
-  if (ctx.currentObjectId != null && obj.id.isNotEmpty) {
+  if (obj.id.isNotEmpty) {
     if (val is Point2D) {
       val = applyTransformsToPoint(val, obj.id, ctx);
     } else if (val is num) {
@@ -598,12 +648,7 @@ dynamic getRawAnchorValue(
         }
         return math.max(0.0, a);
       }
-      if (anchor == 'perimeter') {
-        final h = math.pow(rx - ry, 2) / math.pow(rx + ry, 2);
-        return math.pi *
-            (rx + ry) *
-            (1 + (3 * h) / (10 + math.sqrt(4 - 3 * h)));
-      }
+      if (anchor == 'perimeter') return ellipseArcLength(rx, ry);
 
     case ResolvedArc(
       :final x1,
@@ -639,11 +684,10 @@ dynamic getRawAnchorValue(
         return (x: (x1 + cpx + x2) / 3, y: (y1 + cpy + y2) / 3);
       }
       if (anchor == 'length') {
-        return geom.approximateQuadraticLength(
-          (x: x1, y: y1),
-          (x: cpx, y: cpy),
-          (x: x2, y: y2),
-        );
+        return bez.quadraticLength((x: x1, y: y1), (x: cpx, y: cpy), (
+          x: x2,
+          y: y2,
+        ));
       }
 
     case ResolvedCubic(
@@ -664,7 +708,7 @@ dynamic getRawAnchorValue(
         return (x: (x1 + cp1x + cp2x + x2) / 4, y: (y1 + cp1y + cp2y + y2) / 4);
       }
       if (anchor == 'length') {
-        return geom.approximateCubicLength(
+        return bez.cubicLength(
           (x: x1, y: y1),
           (x: cp1x, y: cp1y),
           (x: cp2x, y: cp2y),
@@ -762,10 +806,21 @@ dynamic getRawAnchorValue(
       if (anchor == 'bottomRight') return (x: x + width, y: y + height);
 
     case BaseResolvedGroup():
-      final bbox = geom.calculateBoundingBox(
-        ctx.objects,
-        targetIds: obj.children,
+      final local = ResolvedGroup(
+        id: obj.id,
+        meta: obj.meta,
+        children: obj.children,
       );
+      final objects = {...ctx.objects, obj.id: local};
+      final parents = {...ctx.parentMap}..remove(obj.id);
+      final bbox = Evaluator(
+        SimpleEvalContext(
+          scalars: ctx.scalars,
+          targetUnit: ctx.targetUnit,
+          objects: objects,
+          parentMap: parents,
+        ),
+      ).getWorldBoundingBoxForObject(local, obj.id);
       if (anchor == 'left' || anchor == 'x') return bbox.x;
       if (anchor == 'right') return bbox.x + bbox.width;
       if (anchor == 'top' || anchor == 'y') return bbox.y;
@@ -4195,6 +4250,14 @@ ResolvedComponent resolveComponent(
     mode: ctx.mode,
     textMetrics: ctx.textMetrics,
     doc: ctx.doc,
+    scalarTypes: {
+      ...ctx.scalarTypes,
+      if (compDef['parameters'] is Map)
+        for (final entry in (compDef['parameters'] as Map).entries)
+          entry.key.toString(): entry.value is Map
+              ? (entry.value['type']?.toString() ?? 'unknown')
+              : 'unknown',
+    },
   );
 
   final prepared = prepareTargetEffects({
@@ -4246,8 +4309,11 @@ ResolvedComponent resolveComponent(
       final expr = derivedDef is Map && derivedDef.containsKey('value')
           ? derivedDef['value']
           : derivedDef;
-      final result = Evaluator(createEvalContext(nestedCtx)).evaluate(expr);
-      nestedCtx.scalars[node.id] = result;
+      final result = Evaluator(
+        createEvalContext(nestedCtx),
+      ).evaluateTyped(expr);
+      nestedCtx.scalars[node.id] = result.value;
+      nestedCtx.scalarTypes[node.id] = result.type;
     }
   }
 
@@ -4485,8 +4551,10 @@ Map<String, dynamic> resolveParameters(
 
 Map<String, dynamic> resolveValues(
   Map<dynamic, dynamic> doc,
-  ResolveOptions options,
-) {
+  ResolveOptions options, [
+  Map<String, String>? types,
+]) {
+  final scalarTypes = types ?? <String, String>{};
   final targetUnit =
       options.targetUnit ??
       (doc['scene']?['unit'] != null
@@ -4523,8 +4591,17 @@ Map<String, dynamic> resolveValues(
         final mockCtx = SimpleEvalContext(
           scalars: scalars,
           targetUnit: targetUnit,
+          scalarTypes: {
+            ...scalarTypes,
+            if (doc['parameters'] is Map)
+              for (final entry in (doc['parameters'] as Map).entries)
+                if (entry.value is Map && entry.value['type'] == 'length')
+                  entry.key.toString(): 'length',
+          },
         );
-        scalars[id] = Evaluator(mockCtx).evaluate(expr);
+        final result = Evaluator(mockCtx).evaluateTyped(expr);
+        scalars[id] = result.value;
+        scalarTypes[id] = result.type;
       } catch (e) {
         // Lewati karena mungkin mereferensikan geometri (akan diselesaikan di unified loop)
       }
@@ -4923,7 +5000,8 @@ ResolvedScene resolveGeometry(
   _validateSceneContract(sceneBlock, targetUnit);
   final textMetrics = opt.textMetrics ?? TextMetricsProvider();
 
-  final scalars = resolveValues(doc, opt);
+  final scalarTypes = <String, String>{};
+  final scalars = resolveValues(doc, opt, scalarTypes);
   final Map<String, ResolvedObject> objects = {};
   final Map<String, String> parentMap = {};
 
@@ -4947,6 +5025,7 @@ ResolvedScene resolveGeometry(
     mode: opt.mode,
     textMetrics: textMetrics,
     doc: doc,
+    scalarTypes: scalarTypes,
   );
 
   // Toposort terpadu (derived + objects)
@@ -4971,8 +5050,9 @@ ResolvedScene resolveGeometry(
           ? derivedDef['value']
           : derivedDef;
       final evalCtx = createEvalContext(ctx);
-      final result = Evaluator(evalCtx).evaluate(expr);
-      scalars[node.id] = result;
+      final result = Evaluator(evalCtx).evaluateTyped(expr);
+      scalars[node.id] = result.value;
+      scalarTypes[node.id] = result.type;
     }
   }
 
