@@ -19,6 +19,40 @@ String fixtureText() => sharedFixtureFile(
 ).readAsStringSync();
 
 void main() {
+  test('component target effects work without workspace fixtures', () {
+    final doc =
+        loadYaml('''
+version: 0.5
+scene: { unit: mm }
+components:
+  cutter:
+    parameters:
+      host: { type: objectRef }
+    objects:
+      hole: { type: circle, center: [0mm, 0mm], radius: 4mm, meta: { visible: false } }
+    effects:
+      cut: { operation: subtract, target: host, tools: [hole] }
+objects:
+  plate: { type: rect, size: [120mm, 70mm] }
+  cutter1:
+    type: component
+    use: cutter
+    params: { host: plate }
+    place: { center: plate.center }
+''')
+            as Map;
+    final scene = resolveGeometry(doc);
+    expect((scene.objects['plate'] as ResolvedBoolean).holes, hasLength(1));
+    expect(SvgExporter.generateSVG(scene), contains('fill-rule="evenodd"'));
+  });
+  if (!hasSharedFixtures()) {
+    test(
+      'component target shared fixtures require workspace staging',
+      () {},
+      skip: 'Set RELGEO_FIXTURE_ROOT to run shared component fixtures.',
+    );
+    return;
+  }
   test('nested effects apply to outer bindings and local targets', () {
     Map load(String name) =>
         loadYaml(
