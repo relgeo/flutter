@@ -132,6 +132,7 @@ sealed class ResolvedObject {
   final String id;
   Meta meta;
   final Map<String, Point2D> anchors;
+  final Map<String, dynamic> effectAnchors = {};
   List<ResolvedTransformOp> transforms;
 
   ResolvedObject({
@@ -530,12 +531,14 @@ class ResolvedCollection extends BaseResolvedGroup {
 
 class ResolvedComponent extends BaseResolvedGroup {
   final bool hasExports;
+  final Map<String, String> effectSummaries;
 
   ResolvedComponent({
     required super.id,
     required super.meta,
     required super.children,
     required this.hasExports,
+    this.effectSummaries = const {},
     super.anchors,
     super.transforms,
   });

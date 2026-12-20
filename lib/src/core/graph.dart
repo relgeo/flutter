@@ -248,7 +248,13 @@ List<String> getObjectDependencies(
   }
 
   // 1. Ambil dependensi utama berdasarkan tipe objek geometri
-  if (type == 'point') {
+  if (type == '__effectTool') {
+    addRef(obj['component']);
+  } else if (type == '__effectResult') {
+    addRef(obj['source']);
+    addRef(obj['union']);
+    addRef(obj['subtract']);
+  } else if (type == 'point') {
     addRef(obj['at']);
     addRef(obj['from']);
     collectFromOn(obj['on'] as Map?, addRef);
@@ -337,6 +343,7 @@ List<String> getObjectDependencies(
     collectFromPlace(obj['place'] as Map?, addRef);
     addTransformDependencies(obj['transform'], addRef);
   } else if (type == 'component') {
+    addRef(obj['params']);
     final extendsComp = obj['extends'];
     if (extendsComp is String && doc != null) {
       final components = doc['components'];

@@ -9,6 +9,7 @@ import 'evaluator.dart';
 import 'graph.dart';
 import 'planar_resolver.dart';
 import 'constraints.dart' as cst;
+import 'target_effects.dart';
 
 /// Compiler Geometri dan Resolusi Scene RelGeo.
 ///
@@ -470,6 +471,7 @@ dynamic getRawAnchorValue(
   String anchor,
   ResolveContext ctx,
 ) {
+  if (obj.effectAnchors.containsKey(anchor)) return obj.effectAnchors[anchor];
   if (obj.anchors.containsKey(anchor)) {
     return obj.anchors[anchor];
   }
@@ -1763,6 +1765,33 @@ ResolvedObject resolveObject(
 
   final type = targetObj['type']?.toString() ?? '';
   switch (type) {
+    case '__effectTool':
+      final component = ctx.objects[targetObj['component']];
+      final childId = '${component?.id}.${targetObj['child']}';
+      final child = ctx.objects[childId];
+      if (component == null || child == null) {
+        throw SceneContractException(
+          'INVALID_VALUE',
+          'objects.$id',
+          'Cannot resolve effect tool $childId',
+        );
+      }
+      final parts = (targetObj['child'] as String).split('.');
+      final parentTransforms = <ResolvedTransformOp>[];
+      for (var i = 1; i < parts.length; i++) {
+        final parent =
+            ctx.objects['${component.id}.${parts.take(i).join('.')}'];
+        if (parent != null) parentTransforms.addAll(parent.transforms);
+      }
+      return ResolvedClone(
+        id: id,
+        of: childId,
+        children: [childId],
+        meta: child.meta,
+        transforms: [...component.transforms, ...parentTransforms],
+      );
+    case '__effectResult':
+      return resolveEffectResult(id, targetObj, ctx);
     case 'point':
       return resolvePoint(id, targetObj, ctx);
     case 'rect':
@@ -1819,6 +1848,112 @@ ResolvedObject resolveObject(
     default:
       throw Exception('Unknown object type: $type');
   }
+}
+
+ResolvedObject resolveEffectResult(String id, Map node, ResolveContext ctx) {
+  final sourceId = node['source'] as String;
+  final source = ctx.objects[sourceId];
+  if (source == null) {
+    throw SceneContractException(
+      'INVALID_VALUE',
+      'objects.$id',
+      'Missing effect source',
+    );
+  }
+  final engine = ClipperBooleanEngine();
+  ClosedShapeInput normalize(String ref) {
+    final obj = ctx.objects[ref];
+    if (obj == null) {
+      throw SceneContractException(
+        'INVALID_VALUE',
+        'objects.$id',
+        'Unknown effect operand $ref',
+      );
+    }
+    return normalizeClosedShape(obj, ctx.objects, _booleanCurveTolerance(ctx));
+  }
+
+  final unions = (node['union'] as List).cast<String>().map(normalize).toList();
+  final cuts = (node['subtract'] as List)
+      .cast<String>()
+      .map(normalize)
+      .toList();
+  void preserveAnchors(ResolvedObject result, ResolvedObject original) {
+    for (final name in [
+      ...'center|centerX|centerY|topLeft|topRight|bottomLeft|bottomRight|topCenter|bottomCenter|centerLeft|centerRight|left|right|top|bottom|start|end|x|y|width|height'
+          .split('|'),
+      ...original.anchors.keys,
+      ...original.effectAnchors.keys,
+    ]) {
+      final value = getAnchorValue(original, name, ctx);
+      if (value != null) result.effectAnchors[name] = value;
+    }
+  }
+
+  List<String> calculate(String sourceRef, String resultId) {
+    final base = normalize(sourceRef);
+    final joined = unions.isEmpty ? [base] : engine.union([base, ...unions]);
+    final pieces = cuts.isEmpty
+        ? joined
+        : joined.expand((piece) => engine.subtract(piece, cuts)).toList();
+    final ids = <String>[];
+    for (var i = 0; i < pieces.length; i++) {
+      final piece = pieces[i];
+      final childId = pieces.length == 1 ? resultId : '$resultId[$i]';
+      ctx.objects[childId] = ResolvedBoolean(
+        id: childId,
+        meta: ctx.objects[sourceRef]!.meta,
+        operation: cuts.isEmpty ? 'union' : 'subtract',
+        points: piece.outer,
+        segments: polyToSegments(piece.outer),
+        holes: (piece.holes ?? [])
+            .map((ring) => ResolvedHole(polyToSegments(ring)))
+            .toList(),
+      );
+      preserveAnchors(ctx.objects[childId]!, ctx.objects[sourceRef]!);
+      ids.add(childId);
+    }
+    return ids;
+  }
+
+  if (node['collection'] == true) {
+    if (source is! ResolvedCollection) {
+      throw SceneContractException(
+        'INVALID_VALUE',
+        'objects.$id',
+        'Expected a target collection',
+      );
+    }
+    final children = <String>[];
+    for (final child in source.children) {
+      final childId = child.replaceFirst(sourceId, id);
+      final ids = calculate(child, childId);
+      if (ids.length != 1) {
+        ctx.objects[childId] = ResolvedCollection(
+          id: childId,
+          children: ids,
+          meta: ctx.objects[child]!.meta,
+        );
+      }
+      children.add(childId);
+    }
+    final result = ResolvedCollection(
+      id: id,
+      children: children,
+      meta: source.meta,
+    );
+    preserveAnchors(result, source);
+    return result;
+  }
+  final children = calculate(sourceId, id);
+  if (children.length == 1) return ctx.objects[id]!;
+  final result = ResolvedCollection(
+    id: id,
+    children: children,
+    meta: source.meta,
+  );
+  preserveAnchors(result, source);
+  return result;
 }
 
 // ─────────────────────────────────────────────
@@ -3988,19 +4123,33 @@ ResolvedComponent resolveComponent(
   final Evaluator ev = Evaluator(evalCtx);
 
   final Map<String, dynamic> localScalars = {};
+  bool isReference(String name) {
+    final def = (compDef['parameters'] as Map?)?[name];
+    if (def is Map && def['type'] == 'objectRef') return true;
+    final effects = compDef['effects'];
+    return effects is Map &&
+        effects.values.any(
+          (effect) => effect is Map && effect['target'] == name,
+        );
+  }
+
+  dynamic evaluateParam(String name, dynamic value) {
+    if (isReference(name) && value is String) {
+      return ctx.scalars[value] ?? value;
+    }
+    return value is String ? ev.evaluate(value) : value;
+  }
 
   // Muat parameter default
   if (compDef.containsKey('parameters')) {
     for (final entry in (compDef['parameters'] as Map).entries) {
       final pName = entry.key.toString();
       final pDef = entry.value;
-      dynamic defaultVal = pDef;
+      dynamic defaultVal = pDef is Map ? null : pDef;
       if (pDef is Map && pDef.containsKey('default')) {
         defaultVal = pDef['default'];
       }
-      localScalars[pName] = defaultVal is String
-          ? ev.evaluate(defaultVal)
-          : defaultVal;
+      localScalars[pName] = evaluateParam(pName, defaultVal);
     }
   }
 
@@ -4013,14 +4162,28 @@ ResolvedComponent resolveComponent(
     for (final entry in inheritedParams.entries) {
       final pName = entry.key.toString();
       final pVal = entry.value;
-      localScalars[pName] = pVal is String ? ev.evaluate(pVal) : pVal;
+      localScalars[pName] = evaluateParam(pName, pVal);
     }
 
     for (final entry in (obj['params'] as Map).entries) {
       final pName = entry.key.toString();
       if (pName == 'inherit') continue;
       final pVal = entry.value;
-      localScalars[pName] = pVal is String ? ev.evaluate(pVal) : pVal;
+      localScalars[pName] = evaluateParam(pName, pVal);
+    }
+  }
+
+  for (final entry in (compDef['parameters'] as Map? ?? {}).entries) {
+    final definition = entry.value;
+    if (definition is! Map || definition['type'] != 'objectRef') continue;
+    final name = entry.key.toString();
+    final value = localScalars[name];
+    if (value is! String || !ctx.objects.containsKey(value)) {
+      throw SceneContractException(
+        'UNKNOWN_REFERENCE',
+        'objects.$id.params.$name',
+        'Component parameter "$name" requires an object reference',
+      );
     }
   }
 
@@ -4034,10 +4197,29 @@ ResolvedComponent resolveComponent(
     doc: ctx.doc,
   );
 
-  final innerObjects = compDef['objects'] as Map;
+  final prepared = prepareTargetEffects({
+    'version': ctx.doc['version'],
+    'scene': ctx.doc['scene'],
+    'objects': compDef['objects'],
+    'derived': compDef['derived'] ?? {},
+    'components': ctx.doc['components'],
+    'parameters': {
+      for (final entry in localScalars.entries)
+        entry.key: {'default': entry.value},
+    },
+  }, ctx.objects);
+  final innerObjects = prepared.doc['objects'] as Map;
+  final innerDerived = prepared.doc['derived'] as Map? ?? {};
+  bool hidden(String name) => prepared.hidden.any(
+    (hidden) =>
+        name == hidden ||
+        name.startsWith('$hidden[') ||
+        name.startsWith('$hidden.'),
+  );
   final unifiedOrder = sortUnified(
     Map<String, dynamic>.from(innerObjects),
-    Map<String, dynamic>.from(compDef['derived'] ?? {}),
+    Map<String, dynamic>.from(innerDerived),
+    Map<String, dynamic>.from(prepared.doc),
   );
 
   final List<String> children = [];
@@ -4048,12 +4230,19 @@ ResolvedComponent resolveComponent(
       nestedCtx.currentObjectId = prefixedId;
       final resolvedInner = resolveObject(prefixedId, innerObj, nestedCtx);
       nestedCtx.objects[node.id] = resolvedInner;
+      if (hidden(node.id)) continue;
       ctx.objects[prefixedId] = resolvedInner;
+      for (final entry in nestedCtx.objects.entries) {
+        if (entry.key.startsWith('$prefixedId.') &&
+            !hidden(entry.key.substring(id.length + 1))) {
+          ctx.objects[entry.key] = entry.value;
+        }
+      }
       ctx.parentMap[prefixedId] = id;
       children.add(prefixedId);
     } else {
       // derived node
-      final derivedDef = compDef['derived'][node.id];
+      final derivedDef = innerDerived[node.id];
       final expr = derivedDef is Map && derivedDef.containsKey('value')
           ? derivedDef['value']
           : derivedDef;
@@ -4065,7 +4254,7 @@ ResolvedComponent resolveComponent(
   // Exports
   final Map<String, Point2D> resolvedAnchors = {};
   if (compDef.containsKey('exports')) {
-    for (final entry in (compDef['exports'] as Map).entries) {
+    for (final entry in (prepared.rewrite(compDef['exports']) as Map).entries) {
       final expName = entry.key.toString();
       final expExpr = entry.value.toString();
       final expVal = toPoint2D(
@@ -4077,9 +4266,15 @@ ResolvedComponent resolveComponent(
     }
   }
 
-  final bbox = geom.calculateBoundingBox({
-    for (final cid in children) cid: ctx.objects[cid]!,
-  });
+  final bbox = componentHasTargetEffects(ctx.doc, compName)
+      ? geom.calculateBoundingBox(
+          ctx.objects,
+          targetIds: children,
+          includeInvisible: true,
+        )
+      : geom.calculateBoundingBox({
+          for (final cid in children) cid: ctx.objects[cid]!,
+        });
   final plRes = applyObjectPlacementAndTransform(
     obj,
     bbox,
@@ -4091,11 +4286,31 @@ ResolvedComponent resolveComponent(
     finalTransform.insert(0, TranslateOp(plRes.dx, plRes.dy));
   }
 
+  String describeTarget(dynamic value) {
+    if (value is List) return value.map(describeTarget).join(', ');
+    return value?.toString().replaceFirst(RegExp(r'^__rg_source_'), '') ??
+        'unbound';
+  }
+
+  final effectSummaries = <String, String>{};
+  final effects = compDef['effects'];
+  if (effects is Map) {
+    for (final entry in effects.entries) {
+      final effect = entry.value as Map;
+      final target = effect['target'];
+      final value =
+          (obj['params'] as Map?)?[target] ??
+          ((compDef['parameters'] as Map?)?[target] as Map?)?['default'];
+      effectSummaries[entry.key.toString()] =
+          '${effect['operation']} · $target = ${describeTarget(value)} · tools: ${(effect['tools'] as List).join(', ')}';
+    }
+  }
   return ResolvedComponent(
     id: id,
     meta: Meta.fromJson(Map<String, dynamic>.from(obj['meta'] ?? {})),
     children: children,
     hasExports: resolvedAnchors.isNotEmpty,
+    effectSummaries: effectSummaries,
     transforms: finalTransform,
   )..anchors.addAll(resolvedAnchors);
 }
@@ -4681,6 +4896,8 @@ ResolvedScene resolveGeometry(
   ResolveOptions? options,
 ]) {
   final opt = options ?? ResolveOptions();
+  final prepared = prepareTargetEffects(doc);
+  doc = prepared.doc;
   final sceneBlock = doc['scene'] as Map?;
   final targetUnit =
       opt.targetUnit ??
@@ -4721,6 +4938,7 @@ ResolvedScene resolveGeometry(
   final unifiedOrder = sortUnified(
     Map<String, dynamic>.from(rawObjects),
     Map<String, dynamic>.from(derived),
+    Map<String, dynamic>.from(doc),
   );
 
   for (final node in unifiedOrder) {
@@ -4744,15 +4962,18 @@ ResolvedScene resolveGeometry(
 
   // Urutkan ulang objects berdasarkan deklarasi deklaratif asli agar Z-order konsisten
   final Map<String, ResolvedObject> sortedObjects = {};
+  bool hidden(String id) => prepared.hidden.any(
+    (name) => id == name || id.startsWith('$name[') || id.startsWith('$name.'),
+  );
   for (final entry in rawObjects.entries) {
     final id = entry.key.toString();
-    if (objects.containsKey(id)) {
+    if (!hidden(id) && objects.containsKey(id)) {
       sortedObjects[id] = objects[id]!;
     }
   }
   // Masukkan sub-objek yang di-generate asinkron (repeat, divide)
   for (final entry in objects.entries) {
-    if (!sortedObjects.containsKey(entry.key)) {
+    if (!hidden(entry.key) && !sortedObjects.containsKey(entry.key)) {
       sortedObjects[entry.key] = entry.value;
     }
   }
@@ -4768,6 +4989,13 @@ ResolvedScene resolveGeometry(
 
   // Post-processing pass to propagate parent transforms and meta styles
   final Set<String> processedIds = {};
+  final localTransforms = {
+    for (final entry in sortedObjects.entries)
+      entry.key: [...entry.value.transforms],
+  };
+  final localMeta = {
+    for (final entry in sortedObjects.entries) entry.key: entry.value.meta,
+  };
   for (final obj in sortedObjects.values) {
     if (processedIds.contains(obj.id)) continue;
     processedIds.add(obj.id);
@@ -4779,23 +5007,22 @@ ResolvedScene resolveGeometry(
     while (curr != null) {
       final parentObj = sortedObjects[curr];
       if (parentObj != null) {
-        if (parentObj.transforms.isNotEmpty) {
-          parentTransforms.insertAll(0, parentObj.transforms);
+        final transforms = localTransforms[curr] ?? [];
+        final meta = localMeta[curr]!;
+        if (transforms.isNotEmpty) {
+          parentTransforms.insertAll(0, transforms);
         }
         currentMeta = Meta(
-          visible: currentMeta.visible && parentObj.meta.visible,
-          stroke: parentObj.meta.stroke ?? currentMeta.stroke,
-          fill: parentObj.meta.fill ?? currentMeta.fill,
-          strokeWidth: parentObj.meta.strokeWidth ?? currentMeta.strokeWidth,
-          opacity:
-              (parentObj.meta.opacity != null && currentMeta.opacity != null)
-              ? parentObj.meta.opacity! * currentMeta.opacity!
-              : (parentObj.meta.opacity ?? currentMeta.opacity),
-          role: parentObj.meta.role != 'final'
-              ? parentObj.meta.role
-              : currentMeta.role,
-          dash: parentObj.meta.dash ?? currentMeta.dash,
-          extra: {...parentObj.meta.extra, ...currentMeta.extra},
+          visible: currentMeta.visible && meta.visible,
+          stroke: meta.stroke ?? currentMeta.stroke,
+          fill: meta.fill ?? currentMeta.fill,
+          strokeWidth: meta.strokeWidth ?? currentMeta.strokeWidth,
+          opacity: (meta.opacity != null && currentMeta.opacity != null)
+              ? meta.opacity! * currentMeta.opacity!
+              : (meta.opacity ?? currentMeta.opacity),
+          role: meta.role != 'final' ? meta.role : currentMeta.role,
+          dash: meta.dash ?? currentMeta.dash,
+          extra: {...meta.extra, ...currentMeta.extra},
         );
       }
       curr = parentMap[curr];

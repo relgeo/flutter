@@ -383,6 +383,9 @@ class _InspectorPanelState extends State<InspectorPanel>
         if (obj.anchors.isNotEmpty) {
           rows.add(_DetailRow('Exports', obj.anchors.keys.join(', ')));
         }
+        for (final entry in obj.effectSummaries.entries) {
+          rows.add(_DetailRow('Effect ${entry.key}', entry.value));
+        }
       case ResolvedClone(:final children, :final of):
         rows.addAll([
           _DetailRow('Clone of', of),

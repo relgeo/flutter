@@ -98,7 +98,7 @@ Catatan:
 
 1. `repeat.along` adalah mode resmi `repeat`, bukan object baru
 2. ia dibangun di atas surface lintasan yang sama dengan `on.path`, `on.frame`, `pointAt`, `frameAt`, dan `tAtLength`
-3. `target` boleh berupa `ellipse` selama ia kompatibel dengan `path-ref`
+3. `target` boleh berupa `ellipse` selama ia kompatibel dengan `pathRef`
 
 #### Fields
 

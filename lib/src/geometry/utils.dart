@@ -553,6 +553,7 @@ BoundingBox calculateBoundingBox(
   Map<String, ResolvedObject> objects, {
   Map<String, String>? parentMap,
   List<String>? ignoreRoles,
+  bool includeInvisible = false,
   List<ResolvedTransformOp> defaultInitialTransform = const [],
   List<String>? targetIds,
 }) {
@@ -600,7 +601,7 @@ BoundingBox calculateBoundingBox(
             role: obj.meta.role,
           );
 
-    if (!meta.visible) return;
+    if (!meta.visible && !includeInvisible) return;
     if (ignoreRoles != null && ignoreRoles.contains(meta.role)) return;
 
     final combinedTransform = [...obj.transforms, ...currentTransform];

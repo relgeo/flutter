@@ -600,7 +600,7 @@ Karena itu ia kompatibel dengan:
 3. holes
 4. query lintasan seperti `pointAt`, `tangentAt`, `normalAt`, dan `frameAt`
 
-Ellipse juga sah diperlakukan sebagai `path-ref`.
+Ellipse juga sah diperlakukan sebagai `pathRef`.
 
 Artinya object bertipe `ellipse` boleh dipakai langsung pada:
 

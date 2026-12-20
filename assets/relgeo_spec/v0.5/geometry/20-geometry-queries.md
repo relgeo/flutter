@@ -253,7 +253,7 @@ Hasil:
 point
 ```
 
-`pointAt(...)` sah dipakai untuk object yang kompatibel dengan `path-ref`, termasuk `line`, `arc`, `circle`, `ellipse`, `rect`, `path`, `polygon`, dan result geometry operation yang tetap path-like.
+`pointAt(...)` sah dipakai untuk object yang kompatibel dengan `pathRef`, termasuk `line`, `arc`, `circle`, `ellipse`, `rect`, `path`, `polygon`, dan result geometry operation yang tetap path-like.
 
 ---
 
@@ -325,7 +325,7 @@ Boundary v0.5:
 
 1. argumen pertama harus `point`
 2. argumen kedua harus object bertipe `line`
-3. fungsi ini tidak berlaku untuk `path-ref` umum
+3. fungsi ini tidak berlaku untuk `pathRef` umum
 4. untuk target lintasan umum, gunakan `closestPoint(...)`
 
 ---
@@ -349,7 +349,7 @@ Boundary v0.5:
 
 1. argumen pertama harus `point`
 2. argumen kedua hanya sah untuk target `point` atau `line`
-3. target `segment`, `path-ref`, dan `frame2d` tidak didukung pada tahap ini
+3. target `segment`, `pathRef`, dan `frame2d` tidak didukung pada tahap ini
 
 ---
 
