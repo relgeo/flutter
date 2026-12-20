@@ -7,6 +7,8 @@ import '../../ui/workbench_visual_profile.dart';
 import '../../ui/workbench_motion.dart';
 import '../../ui/keyboard_activatable.dart';
 import '../../ui/workbench_panel_interaction.dart';
+import 'component_target_bindings.dart';
+import 'component_target_controls.dart';
 
 // ─────────────────────────────────────────────
 // Inspector Panel — Tab Objects / Values / Errors / BOM
@@ -24,6 +26,8 @@ class InspectorPanel extends StatefulWidget {
   final VoidCallback? onFloat;
   final String? selectedObjectId;
   final ValueChanged<String>? onSelectObject;
+  final String? source;
+  final SetComponentEffectTarget? onSetEffectTarget;
 
   const InspectorPanel({
     super.key,
@@ -37,6 +41,8 @@ class InspectorPanel extends StatefulWidget {
     this.onFloat,
     this.selectedObjectId,
     this.onSelectObject,
+    this.source,
+    this.onSetEffectTarget,
   });
 
   @override
@@ -414,6 +420,16 @@ class _InspectorPanelState extends State<InspectorPanel>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (obj is ResolvedComponent &&
+            widget.source != null &&
+            widget.scene != null &&
+            widget.onSetEffectTarget != null)
+          ComponentTargetControls(
+            source: widget.source!,
+            scene: widget.scene!,
+            componentId: obj.id,
+            onSetTarget: widget.onSetEffectTarget!,
+          ),
         for (final row in rows)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 3),
