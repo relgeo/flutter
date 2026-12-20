@@ -42,6 +42,12 @@ const Set<String> knownFunctions = {
   "normalAt",
   "frameAt",
   "tAtLength",
+  "concat",
+  "format",
+  "charAt",
+  "count",
+  "first",
+  "last",
 };
 
 class CircularDependencyException implements Exception {
@@ -670,10 +676,16 @@ List<UnifiedNode> sortUnified(
           .where((ref) => derivedIds.contains(ref) && ref != id)
           .map(drvKey)
           .toList();
-      final objDeps = idents
-          .where((ref) => objectIds.contains(ref))
-          .map(objKey)
-          .toList();
+      final objectDeps = idents.where((ref) => objectIds.contains(ref)).toSet();
+      for (final ref in objectDeps.toList()) {
+        final seen = <String>{ref};
+        String? parent = parentMap[ref];
+        while (parent != null && seen.add(parent)) {
+          objectDeps.add(parent);
+          parent = parentMap[parent];
+        }
+      }
+      final objDeps = objectDeps.map(objKey).toList();
       return [...drvDeps, ...objDeps];
     }
   }

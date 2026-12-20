@@ -3,10 +3,10 @@
   "specVersion": "0.5",
   "sourceDirectory": "spec/id",
   "assetDirectory": "assets/relgeo_spec/v0.5",
-  "revision": "18b1615cff0fc5caa1a6d1ea4062cd8c2fcd7393",
-  "sourceUrl": "https://github.com/relgeo/spec/tree/18b1615cff0fc5caa1a6d1ea4062cd8c2fcd7393/id",
+  "revision": "e4f4061cbda31b85e784248240213ff802ae1323",
+  "sourceUrl": "https://github.com/relgeo/spec/tree/e4f4061cbda31b85e784248240213ff802ae1323/id",
   "digestAlgorithm": "sha256",
-  "digest": "sha256:4dd4d56067d927d617defa9fbf1f6836abb9964542864bf1627482d34aaa3ff5",
+  "digest": "sha256:24a0d7b12503ffc7eaeaa664182a58546f76a161c4aad77a7bdeec7dbf6c7ab9",
   "fileCount": 35,
   "files": [
     {
@@ -106,8 +106,8 @@
     },
     {
       "path": "geometry/20-geometry-queries.md",
-      "bytes": 10859,
-      "sha256": "9be3287968534961d3334ac1d3f69d3c877da837d59b3187d699f06c8e90cf4b"
+      "bytes": 11834,
+      "sha256": "2181da847b91e374ecf324483b44c00c50915a00df46c401f79c284f8ca71a63"
     },
     {
       "path": "geometry/21-constraints.md",
@@ -176,8 +176,8 @@
     },
     {
       "path": "syntax/12-expressions.md",
-      "bytes": 4833,
-      "sha256": "74895f7065d8bbeb8893af36014e5416eb81a0282755d1b933055e2c1ffe7e55"
+      "bytes": 7491,
+      "sha256": "0c959129d3dff174583c8cbdbeff0ebe0c2600aa4c828111e11cb2e82d5545d8"
     },
     {
       "path": "syntax/README.md",

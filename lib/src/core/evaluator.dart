@@ -7,11 +7,16 @@ library;
 
 import 'dart:math' as math;
 import '../geometry/types.dart';
+import '../geometry/ellipse_length.dart';
+import '../geometry/bezier_length.dart' as bez;
+import '../geometry/segment_area.dart' as area;
+import '../geometry/segment_bounds.dart' as bounds;
 import '../geometry/utils.dart' as geom;
 import '../geometry/intersection.dart';
-import '../geometry/clipper_boolean.dart';
 import '../geometry/transforms.dart' as tfm;
 import 'units.dart';
+import 'expression_contract.dart';
+import 'intersection_space.dart';
 
 double _hypot(double x, double y) => math.sqrt(x * x + y * y);
 
@@ -31,6 +36,7 @@ abstract class EvalContext {
   LengthUnit get targetUnit;
   Map<String, ResolvedObject>? get objects;
   Map<String, String>? get parentMap;
+  String? get currentObjectId;
 
   TypedValue? get(String name);
   TypedValue? getMember(TypedValue value, String key);
@@ -41,6 +47,8 @@ abstract class EvalContext {
 
 class SimpleEvalContext extends EvalContext {
   @override
+  String? get currentObjectId => null;
+  @override
   final Map<String, dynamic> scalars;
   @override
   final LengthUnit targetUnit;
@@ -48,17 +56,36 @@ class SimpleEvalContext extends EvalContext {
   final Map<String, ResolvedObject>? objects;
   @override
   final Map<String, String>? parentMap;
+  final Map<String, String> scalarTypes;
 
   SimpleEvalContext({
     required this.scalars,
     this.targetUnit = LengthUnit.px,
     this.objects,
     this.parentMap,
+    this.scalarTypes = const {},
   });
 
   @override
   TypedValue? get(String name) {
     if (scalars.containsKey(name)) {
+      final type = scalarTypes[name];
+      if (type != null &&
+          const {
+            'number',
+            'length',
+            'point',
+            'vector',
+            'object',
+            'array',
+            'collection',
+            'frame2d',
+            'bbox2d',
+            'boolean',
+            'string',
+          }.contains(type)) {
+        return TypedValue(type: type, value: scalars[name]);
+      }
       return wrap(scalars[name]);
     }
     return null;
@@ -127,6 +154,7 @@ class Evaluator {
 
   List<String> _tokens = [];
   int _pos = 0;
+  bool _skipEvaluation = false;
 
   Evaluator(
     this.context, {
@@ -277,28 +305,48 @@ class Evaluator {
 
   TypedValue parseTernary() {
     var result = parseLogicalOr();
-    if (_pos < _tokens.length && _tokens[_pos] == '?') {
-      _pos++;
-      final trueVal = parseExpression();
-      if (_pos >= _tokens.length || _tokens[_pos] != ':') {
+    if (_pos >= _tokens.length || _tokens[_pos] != '?') return result;
+    _pos++;
+    final previous = _skipEvaluation;
+    if (!previous && result.type != 'boolean') {
+      throw Exception('INVALID_EXPRESSION: Ternary condition must be boolean');
+    }
+    final condition = result.value == true;
+    try {
+      _skipEvaluation = previous || !condition;
+      final whenTrue = parseExpression();
+      if (_pos >= _tokens.length || _tokens[_pos++] != ':') {
         throw Exception("Expected ':' in ternary operator");
       }
-      _pos++;
-      final falseVal = parseExpression();
-      final cond = unwrap(result);
-      result = (cond == true) ? trueVal : falseVal;
+      _skipEvaluation = previous || condition;
+      final whenFalse = parseExpression();
+      return condition ? whenTrue : whenFalse;
+    } finally {
+      _skipEvaluation = previous;
     }
-    return result;
   }
 
   TypedValue parseLogicalOr() {
     var result = parseLogicalAnd();
     while (_pos < _tokens.length && _tokens[_pos] == '||') {
       _pos++;
-      final right = parseLogicalAnd();
+      final previous = _skipEvaluation;
+      if (!previous && result.type != 'boolean') {
+        throw Exception('INVALID_EXPRESSION: Logical operands must be boolean');
+      }
+      _skipEvaluation = previous || result.value == true;
+      late TypedValue right;
+      try {
+        right = parseLogicalAnd();
+      } finally {
+        _skipEvaluation = previous;
+      }
+      if (!previous && result.value != true && right.type != 'boolean') {
+        throw Exception('INVALID_EXPRESSION: Logical operands must be boolean');
+      }
       result = TypedValue(
         type: 'boolean',
-        value: (unwrap(result) == true) || (unwrap(right) == true),
+        value: result.value == true || right.value == true,
       );
     }
     return result;
@@ -308,10 +356,23 @@ class Evaluator {
     var result = parseEquality();
     while (_pos < _tokens.length && _tokens[_pos] == '&&') {
       _pos++;
-      final right = parseEquality();
+      final previous = _skipEvaluation;
+      if (!previous && result.type != 'boolean') {
+        throw Exception('INVALID_EXPRESSION: Logical operands must be boolean');
+      }
+      _skipEvaluation = previous || result.value == false;
+      late TypedValue right;
+      try {
+        right = parseEquality();
+      } finally {
+        _skipEvaluation = previous;
+      }
+      if (!previous && result.value != false && right.type != 'boolean') {
+        throw Exception('INVALID_EXPRESSION: Logical operands must be boolean');
+      }
       result = TypedValue(
         type: 'boolean',
-        value: (unwrap(result) == true) && (unwrap(right) == true),
+        value: result.value == true && right.value == true,
       );
     }
     return result;
@@ -324,6 +385,10 @@ class Evaluator {
       if (token == '==' || token == '!=') {
         _pos++;
         final right = parseRelational();
+        if (_skipEvaluation) {
+          result = TypedValue(type: 'number', value: 1.0);
+          continue;
+        }
         final lVal = unwrap(result);
         final rVal = unwrap(right);
         if (token == '==') {
@@ -345,6 +410,10 @@ class Evaluator {
       if (token == '<' || token == '>' || token == '<=' || token == '>=') {
         _pos++;
         final right = parseAdditive();
+        if (_skipEvaluation) {
+          result = TypedValue(type: 'number', value: 1.0);
+          continue;
+        }
         final lVal = unwrap(result);
         final rVal = unwrap(right);
         if (lVal is! num || rVal is! num) {
@@ -373,15 +442,24 @@ class Evaluator {
       if (token == '+' || token == '-') {
         _pos++;
         final term = parseTerm();
+        if (_skipEvaluation) {
+          result = TypedValue(type: 'number', value: 1.0);
+          continue;
+        }
         final rVal = unwrap(result);
         final tVal = unwrap(term);
-        if (rVal is! num || tVal is! num) {
+        if (rVal is! num ||
+            tVal is! num ||
+            !{'number', 'length'}.contains(result.type) ||
+            !{'number', 'length'}.contains(term.type)) {
           throw Exception(
             "Arithmetic operations are only allowed on numbers/lengths",
           );
         }
         result = TypedValue(
-          type: 'number',
+          type: result.type == 'length' || term.type == 'length'
+              ? 'length'
+              : 'number',
           value: token == '+' ? rVal + tVal : rVal - tVal,
         );
       } else {
@@ -398,20 +476,49 @@ class Evaluator {
       if (token == '*' || token == '/' || token == '%') {
         _pos++;
         final factor = parseExponentiation();
+        if (_skipEvaluation) {
+          result = TypedValue(type: 'number', value: 1.0);
+          continue;
+        }
         final rVal = unwrap(result);
         final fVal = unwrap(factor);
-        if (rVal is! num || fVal is! num) {
+        if (rVal is! num ||
+            fVal is! num ||
+            !{'number', 'length'}.contains(result.type) ||
+            !{'number', 'length'}.contains(factor.type)) {
           throw Exception(
             "Arithmetic operations are only allowed on numbers/lengths",
           );
         }
         if (token == '*') {
-          result = TypedValue(type: 'number', value: rVal * fVal);
+          if (result.type == 'length' && factor.type == 'length') {
+            throw Exception('INVALID_EXPRESSION: Cannot multiply lengths');
+          }
+          result = TypedValue(
+            type: result.type == 'length' || factor.type == 'length'
+                ? 'length'
+                : 'number',
+            value: rVal * fVal,
+          );
         } else if (token == '/') {
           if (fVal == 0) throw Exception("Division by zero");
-          result = TypedValue(type: 'number', value: rVal / fVal);
+          if (result.type == 'number' && factor.type == 'length') {
+            throw Exception(
+              'INVALID_EXPRESSION: Cannot divide number by length',
+            );
+          }
+          result = TypedValue(
+            type: factor.type == 'length' ? 'number' : result.type,
+            value: rVal / fVal,
+          );
         } else if (token == '%') {
-          result = TypedValue(type: 'number', value: rVal % fVal);
+          if (result.type != 'number' || factor.type != 'number') {
+            throw Exception('INVALID_EXPRESSION: Remainder requires numbers');
+          }
+          if (fVal == 0) {
+            throw Exception('INVALID_EXPRESSION: Remainder by zero');
+          }
+          result = TypedValue(type: 'number', value: rVal.remainder(fVal));
         }
       } else {
         break;
@@ -425,15 +532,19 @@ class Evaluator {
     while (_pos < _tokens.length && _tokens[_pos] == '^') {
       _pos++;
       final right = parseExponentiation();
+      if (_skipEvaluation) return TypedValue(type: 'number', value: 1.0);
       final lVal = unwrap(result);
       final rVal = unwrap(right);
       if (lVal is! num || rVal is! num) {
         throw Exception("Exponentiation is only allowed on numbers");
       }
-      result = TypedValue(
-        type: 'number',
-        value: math.pow(lVal, rVal).toDouble(),
-      );
+      final power = math.pow(lVal, rVal).toDouble();
+      if (!power.isFinite) {
+        throw Exception(
+          'INVALID_EXPRESSION: Exponentiation produced a non-finite result',
+        );
+      }
+      result = TypedValue(type: 'number', value: power);
     }
     return result;
   }
@@ -478,7 +589,7 @@ class Evaluator {
         if (!RegExp(r'^[a-zA-Z_]').hasMatch(member)) {
           throw Exception("Expected member identifier after '.'");
         }
-        result = evaluateMember(result, member);
+        if (!_skipEvaluation) result = evaluateMember(result, member);
       } else if (nextToken == '[') {
         _pos++; // consume '['
         final List<TypedValue> indexExpressions = [parseExpression()];
@@ -489,10 +600,14 @@ class Evaluator {
         if (_tokens[_pos++] != ']') {
           throw Exception("Missing closing bracket ']'");
         }
-        result = evaluateIndex(
-          result,
-          indexExpressions.length == 1 ? indexExpressions[0] : indexExpressions,
-        );
+        if (!_skipEvaluation) {
+          result = evaluateIndex(
+            result,
+            indexExpressions.length == 1
+                ? indexExpressions[0]
+                : indexExpressions,
+          );
+        }
       } else {
         break;
       }
@@ -506,6 +621,10 @@ class Evaluator {
     if (val != null) return val;
 
     final rawObj = obj.value;
+    if (rawObj is Point2D) {
+      if (member == 'x') return wrap(rawObj.x);
+      if (member == 'y') return wrap(rawObj.y);
+    }
     if (rawObj is Map && rawObj.containsKey(member)) {
       return wrap(rawObj[member]);
     }
@@ -554,13 +673,19 @@ class Evaluator {
     if ((token.startsWith('"') && token.endsWith('"')) ||
         (token.startsWith("'") && token.endsWith("'"))) {
       final inner = token.substring(1, token.length - 1);
-      return TypedValue(
-        type: 'string',
-        value: inner
-            .replaceAll(r'\"', '"')
-            .replaceAll(r"\'", "'")
-            .replaceAll(r'\\', r'\'),
-      );
+      final decoded = StringBuffer();
+      for (var i = 0; i < inner.length; i++) {
+        if (inner[i] == r'\' &&
+            i + 1 < inner.length &&
+            (inner[i + 1] == r'\' ||
+                inner[i + 1] == '"' ||
+                inner[i + 1] == "'")) {
+          decoded.write(inner[++i]);
+        } else {
+          decoded.write(inner[i]);
+        }
+      }
+      return TypedValue(type: 'string', value: decoded.toString());
     }
 
     if (token == '(') {
@@ -573,17 +698,26 @@ class Evaluator {
 
     if (token == '-') {
       final factor = parseFactor();
+      if (_skipEvaluation) return TypedValue(type: 'number', value: 1.0);
       final val = unwrap(factor);
       if (val is! num) {
         throw Exception("Unary minus can only be applied to numbers");
       }
-      return TypedValue(type: 'number', value: -val.toDouble());
+      return TypedValue(type: factor.type, value: -val.toDouble());
     }
 
     if (token == '!') {
       final factor = parseFactor();
+      if (_skipEvaluation) return TypedValue(type: 'number', value: 1.0);
       final val = unwrap(factor);
+      if (factor.type != 'boolean') {
+        throw Exception('INVALID_EXPRESSION: Logical operand must be boolean');
+      }
       return TypedValue(type: 'boolean', value: val != true);
+    }
+
+    if (token == "true" || token == "false") {
+      return TypedValue(type: "boolean", value: token == "true");
     }
 
     // Identifikator (variabel atau fungsi)
@@ -658,6 +792,8 @@ class Evaluator {
           }
           _pos++; // consume ')'
 
+          checkFunctionArity(token, args.length);
+          if (_skipEvaluation) return TypedValue(type: 'number', value: 1.0);
           if (context.objects == null) {
             if (allowUnknownGeometryObjects) {
               return TypedValue(type: 'number', value: 0.0);
@@ -719,23 +855,27 @@ class Evaluator {
           dynamic computedVal;
 
           if (token == "distance") {
-            final obj1 = lookupObj(args[0], "distance");
-            final obj2 = lookupObj(args[1], "distance");
-            final p1 = getPointFromObject(obj1);
-            final p2 = getPointFromObject(obj2);
+            final p1 = resolvePointLikeArg(args[0]);
+            final p2 = resolvePointLikeArg(args[1]);
             computedVal = _hypot(p2.x - p1.x, p2.y - p1.y);
           } else if (token == "length") {
             final obj = lookupObj(args[0], "length");
-            computedVal = getLengthFromObject(obj, args[0]);
+            computedVal = getLengthFromObject(
+              queryObject(obj, args[0]),
+              args[0],
+            );
           } else if (token == "perimeter") {
             final obj = lookupObj(args[0], "perimeter");
-            computedVal = getPerimeterFromObject(obj, args[0]);
+            computedVal = getPerimeterFromObject(
+              queryObject(obj, args[0]),
+              args[0],
+            );
           } else if (token == "area") {
             final obj = lookupObj(args[0], "area");
-            computedVal = getAreaFromObject(obj, args[0]);
+            computedVal = getAreaFromObject(queryObject(obj, args[0]), args[0]);
           } else if (token == "bbox") {
             final obj = lookupObj(args[0], "bbox");
-            final bbox = getBoundingBoxForObject(obj, args[0]);
+            final bbox = getWorldBoundingBoxForObject(obj, args[0]);
             return TypedValue(
               type: 'bbox2d',
               value: {
@@ -749,23 +889,23 @@ class Evaluator {
             );
           } else if (token == "width") {
             final obj = lookupObj(args[0], "width");
-            computedVal = getBoundingBoxForObject(obj, args[0]).width;
+            computedVal = getWorldBoundingBoxForObject(obj, args[0]).width;
           } else if (token == "height") {
             final obj = lookupObj(args[0], "height");
-            computedVal = getBoundingBoxForObject(obj, args[0]).height;
+            computedVal = getWorldBoundingBoxForObject(obj, args[0]).height;
           } else if (token == "minX") {
             final obj = lookupObj(args[0], "minX");
-            computedVal = getBoundingBoxForObject(obj, args[0]).x;
+            computedVal = getWorldBoundingBoxForObject(obj, args[0]).x;
           } else if (token == "maxX") {
             final obj = lookupObj(args[0], "maxX");
-            final bbox = getBoundingBoxForObject(obj, args[0]);
+            final bbox = getWorldBoundingBoxForObject(obj, args[0]);
             computedVal = bbox.x + bbox.width;
           } else if (token == "minY") {
             final obj = lookupObj(args[0], "minY");
-            computedVal = getBoundingBoxForObject(obj, args[0]).y;
+            computedVal = getWorldBoundingBoxForObject(obj, args[0]).y;
           } else if (token == "maxY") {
             final obj = lookupObj(args[0], "maxY");
-            final bbox = getBoundingBoxForObject(obj, args[0]);
+            final bbox = getWorldBoundingBoxForObject(obj, args[0]);
             computedVal = bbox.y + bbox.height;
           } else if (token == "midpoint") {
             final p1 = resolvePointLikeArg(args[0]);
@@ -773,13 +913,8 @@ class Evaluator {
             computedVal = (x: (p1.x + p2.x) / 2.0, y: (p1.y + p2.y) / 2.0);
           } else if (token == "polar") {
             final center = resolvePointLikeArg(args[0]);
-            final subEval = Evaluator(
-              context,
-              allowUnknownIdentifiers: allowUnknownIdentifiers,
-              allowUnknownGeometryObjects: allowUnknownGeometryObjects,
-            );
-            final radius = (subEval.evaluate(args[1]) as num).toDouble();
-            final angle = (subEval.evaluate(args[2]) as num).toDouble();
+            final radius = numericQueryArgument(args[1], true, token);
+            final angle = numericQueryArgument(args[2], false, token);
             computedVal = (
               x: center.x + radius * math.cos(angle),
               y: center.y + radius * math.sin(angle),
@@ -787,50 +922,51 @@ class Evaluator {
           } else if (token == "angleBetween") {
             final p1 = resolvePointLikeArg(args[0]);
             final p2 = resolvePointLikeArg(args[1]);
+            if (p1.x == p2.x && p1.y == p2.y) {
+              throw Exception(
+                'INVALID_EXPRESSION: angleBetween() requires distinct points',
+              );
+            }
             computedVal = math.atan2(p2.y - p1.y, p2.x - p1.x);
           } else if (token == "pointAt") {
             final obj = lookupObj(args[0], "pointAt");
-            final subEval = Evaluator(
-              context,
-              allowUnknownIdentifiers: allowUnknownIdentifiers,
-              allowUnknownGeometryObjects: allowUnknownGeometryObjects,
+            final t = numericQueryArgument(args[1], false, token);
+            validatePathParameter(t, args[0], "pointAt");
+            computedVal = getPointAtObject(
+              queryObject(obj, args[0]),
+              t,
+              args[0],
             );
-            final t = (subEval.evaluate(args[1]) as num).toDouble();
-            computedVal = getPointAtObject(obj, t, args[0]);
           } else if (token == "tangentAt") {
             final obj = lookupObj(args[0], "tangentAt");
-            final subEval = Evaluator(
-              context,
-              allowUnknownIdentifiers: allowUnknownIdentifiers,
-              allowUnknownGeometryObjects: allowUnknownGeometryObjects,
+            final t = numericQueryArgument(args[1], false, token);
+            validatePathParameter(t, args[0], "tangentAt");
+            computedVal = getTangentAtObject(
+              queryObject(obj, args[0]),
+              t,
+              args[0],
             );
-            final t = (subEval.evaluate(args[1]) as num).toDouble();
-            computedVal = getTangentAtObject(obj, t, args[0]);
           } else if (token == "normalAt") {
             final obj = lookupObj(args[0], "normalAt");
-            final subEval = Evaluator(
-              context,
-              allowUnknownIdentifiers: allowUnknownIdentifiers,
-              allowUnknownGeometryObjects: allowUnknownGeometryObjects,
+            final t = numericQueryArgument(args[1], false, token);
+            validatePathParameter(t, args[0], "normalAt");
+            computedVal = getNormalAtObject(
+              queryObject(obj, args[0]),
+              t,
+              args[0],
             );
-            final t = (subEval.evaluate(args[1]) as num).toDouble();
-            computedVal = getNormalAtObject(obj, t, args[0]);
           } else if (token == "frameAt") {
             final obj = lookupObj(args[0], "frameAt");
-            final subEval = Evaluator(
-              context,
-              allowUnknownIdentifiers: allowUnknownIdentifiers,
-              allowUnknownGeometryObjects: allowUnknownGeometryObjects,
-            );
-            final t = (subEval.evaluate(args[1]) as num).toDouble();
-            if (t < 0.0 || t > 1.0) {
+            final t = numericQueryArgument(args[1], false, token);
+            if (!t.isFinite || t < 0.0 || t > 1.0) {
               throw Exception(
                 "FRAME_RESOLUTION_FAILED: parameter t must be between 0 and 1, got $t",
               );
             }
-            final point = getPointAtObject(obj, t, args[0]);
-            final tangent = getTangentAtObject(obj, t, args[0]);
-            final normal = getNormalAtObject(obj, t, args[0]);
+            final query = queryObject(obj, args[0]);
+            final point = getPointAtObject(query, t, args[0]);
+            final tangent = getTangentAtObject(query, t, args[0]);
+            final normal = getNormalAtObject(query, t, args[0]);
             final angle = math.atan2(tangent.y, tangent.x);
             return TypedValue(
               type: 'frame2d',
@@ -842,27 +978,45 @@ class Evaluator {
               },
             );
           } else if (token == "closestPoint") {
-            final refObj = lookupObj(args[0], "closestPoint");
+            final pRef = resolvePointLikeArg(args[0]);
             final targetObj = lookupObj(args[1], "closestPoint");
-            final pRef = getPointFromObject(refObj);
-            computedVal = getClosestPoint(pRef, targetObj, args[1]);
+            computedVal = targetObj is ResolvedPoint
+                ? resolvePointLikeArg(args[1])
+                : getClosestPoint(
+                    pRef,
+                    targetObj is ResolvedLine
+                        ? queryLine(targetObj, args[1])
+                        : queryObject(targetObj, args[1]),
+                    args[1],
+                  );
           } else if (token == "project") {
             final point = resolvePointLikeArg(args[0]);
             final targetObj = lookupObj(args[1], "project");
-            computedVal = projectPointToLine(point, targetObj, args[1]);
+            computedVal = projectPointToLine(
+              point,
+              queryLine(targetObj, args[1]),
+              args[1],
+            );
           } else if (token == "reflect") {
             final point = resolvePointLikeArg(args[0]);
             final targetObj = lookupObj(args[1], "reflect");
-            computedVal = reflectPointAgainstTarget(point, targetObj, args[1]);
+            final target = targetObj is ResolvedPoint
+                ? ResolvedPoint(
+                    id: targetObj.id,
+                    meta: targetObj.meta,
+                    x: resolvePointLikeArg(args[1]).x,
+                    y: resolvePointLikeArg(args[1]).y,
+                  )
+                : queryLine(targetObj, args[1]);
+            computedVal = reflectPointAgainstTarget(point, target, args[1]);
           } else if (token == "tAtLength") {
             final obj = lookupObj(args[0], "tAtLength");
-            final subEval = Evaluator(
-              context,
-              allowUnknownIdentifiers: allowUnknownIdentifiers,
-              allowUnknownGeometryObjects: allowUnknownGeometryObjects,
+            final targetLen = numericQueryArgument(args[1], true, token);
+            computedVal = getTAtLengthFromObject(
+              queryObject(obj, args[0]),
+              targetLen,
+              args[0],
             );
-            final targetLen = (subEval.evaluate(args[1]) as num).toDouble();
-            computedVal = getTAtLengthFromObject(obj, targetLen, args[0]);
           } else if (token == "intersection") {
             if (args.length < 2) {
               throw Exception("intersection() requires at least 2 arguments");
@@ -870,7 +1024,13 @@ class Evaluator {
             final obj1 = lookupObj(args[0], "intersection");
             final obj2 = lookupObj(args[1], "intersection");
             final label = "intersection(${args[0]}, ${args[1]})";
-            final candidates = computeIntersections(obj1, obj2, label);
+            final candidates = intersectInQuerySpace(
+              obj1,
+              args[0],
+              obj2,
+              args[1],
+              label,
+            );
 
             IntersectionSelector? selector;
             if (args.length >= 3) {
@@ -879,22 +1039,27 @@ class Evaluator {
                 selector = FirstSelector();
               } else if (raw == 'last') {
                 selector = LastSelector();
-              } else if (RegExp(r'^\d+$').hasMatch(raw)) {
+              } else if (RegExp(r'^[+-]?\d+$').hasMatch(raw)) {
                 selector = IndexSelector(int.parse(raw));
+              } else if (RegExp(r'^index\([+-]?\d+\)$').hasMatch(raw) ||
+                  RegExp(r'^\{index:[+-]?\d+\}$').hasMatch(raw)) {
+                selector = IndexSelector(
+                  int.parse(RegExp(r'[+-]?\d+').firstMatch(raw)!.group(0)!),
+                );
               } else if (raw.startsWith('nearest(') && raw.endsWith(')')) {
                 final refId = raw.substring(8, raw.length - 1);
                 final refObj = context.objects?[refId];
                 if (refObj == null) {
                   throw Exception('Unknown reference in nearest(): $refId');
                 }
-                selector = NearestSelector(getPointFromObject(refObj));
+                selector = NearestSelector(resolvePointLikeArg(refId));
               } else if (raw.startsWith('farthest(') && raw.endsWith(')')) {
                 final refId = raw.substring(9, raw.length - 1);
                 final refObj = context.objects?[refId];
                 if (refObj == null) {
                   throw Exception('Unknown reference in farthest(): $refId');
                 }
-                selector = FarthestSelector(getPointFromObject(refObj));
+                selector = FarthestSelector(resolvePointLikeArg(refId));
               } else {
                 throw Exception('Unsupported intersection selector: $raw');
               }
@@ -903,31 +1068,43 @@ class Evaluator {
           } else if (token == "toWorld") {
             // toWorld(point, object) — local space → world space
             // arg0 = point expression (point-like), arg1 = object ID
-            final subEval = Evaluator(
-              context,
-              allowUnknownIdentifiers: allowUnknownIdentifiers,
-              allowUnknownGeometryObjects: allowUnknownGeometryObjects,
-            );
-            final rawPoint = subEval.evaluate(args[0]);
-            final Point2D localPt = _extractPoint(rawPoint, "toWorld arg0");
+            // Point references and expressions use the same validation path.
+            final Point2D localPt = resolvePointLikeArg(args[0]);
             final obj = lookupObj(args[1], "toWorld");
-            computedVal = tfm.applyTransformPipeline(localPt, obj.transforms);
+            computedVal = tfm.applyTransformPipeline(
+              localPt,
+              objectTransformPipeline(args[1], obj),
+            );
           } else if (token == "toLocal") {
             // toLocal(point, object) — world space → local space
-            final subEval = Evaluator(
-              context,
-              allowUnknownIdentifiers: allowUnknownIdentifiers,
-              allowUnknownGeometryObjects: allowUnknownGeometryObjects,
-            );
-            final rawPoint = subEval.evaluate(args[0]);
-            final Point2D worldPt = _extractPoint(rawPoint, "toLocal arg0");
+            // Point references and expressions use the same validation path.
+            final Point2D worldPt = resolvePointLikeArg(args[0]);
             final obj = lookupObj(args[1], "toLocal");
-            computedVal = tfm.applyInverseTransformPipeline(
-              worldPt,
-              obj.transforms,
-            );
+            final pipeline = objectTransformPipeline(args[1], obj);
+            if (pipeline.any(
+              (op) => op is ScaleOp && (op.sx == 0 || op.sy == 0),
+            )) {
+              throw Exception('INVALID_EXPRESSION: Cannot invert a zero scale');
+            }
+            computedVal = tfm.applyInverseTransformPipeline(worldPt, pipeline);
           }
 
+          if (const {
+            'distance',
+            'length',
+            'perimeter',
+            'width',
+            'height',
+            'minX',
+            'maxX',
+            'minY',
+            'maxY',
+          }.contains(token)) {
+            return TypedValue(type: 'length', value: computedVal);
+          }
+          if (token == 'tangentAt' || token == 'normalAt') {
+            return TypedValue(type: 'vector', value: computedVal);
+          }
           return wrap(computedVal);
         }
 
@@ -945,106 +1122,21 @@ class Evaluator {
         }
         _pos++; // consume ')'
 
-        final unwrappedArgs = args.map((a) => unwrap(a)).toList();
-
-        switch (token) {
-          case 'min':
-            return TypedValue(
-              type: 'number',
-              value: unwrappedArgs
-                  .map((e) => (e as num).toDouble())
-                  .reduce(math.min),
-            );
-          case 'max':
-            return TypedValue(
-              type: 'number',
-              value: unwrappedArgs
-                  .map((e) => (e as num).toDouble())
-                  .reduce(math.max),
-            );
-          case 'abs':
-            return TypedValue(
-              type: 'number',
-              value: (unwrappedArgs[0] as num).toDouble().abs(),
-            );
-          case 'clamp':
-            final val = (unwrappedArgs[0] as num).toDouble();
-            final min = (unwrappedArgs[1] as num).toDouble();
-            final max = (unwrappedArgs[2] as num).toDouble();
-            return TypedValue(
-              type: 'number',
-              value: math.min(math.max(val, min), max),
-            );
-          case 'sin':
-            return TypedValue(
-              type: 'number',
-              value: math.sin((unwrappedArgs[0] as num).toDouble()),
-            );
-          case 'cos':
-            return TypedValue(
-              type: 'number',
-              value: math.cos((unwrappedArgs[0] as num).toDouble()),
-            );
-          case 'tan':
-            return TypedValue(
-              type: 'number',
-              value: math.tan((unwrappedArgs[0] as num).toDouble()),
-            );
-          case 'sqrt':
-            return TypedValue(
-              type: 'number',
-              value: math.sqrt((unwrappedArgs[0] as num).toDouble()),
-            );
-          case 'pow':
-            return TypedValue(
-              type: 'number',
-              value: math
-                  .pow(
-                    (unwrappedArgs[0] as num).toDouble(),
-                    (unwrappedArgs[1] as num).toDouble(),
-                  )
-                  .toDouble(),
-            );
-          case 'round':
-            return TypedValue(
-              type: 'number',
-              value: (unwrappedArgs[0] as num).roundToDouble(),
-            );
-          case 'floor':
-            return TypedValue(
-              type: 'number',
-              value: (unwrappedArgs[0] as num).floorToDouble(),
-            );
-          case 'ceil':
-            return TypedValue(
-              type: 'number',
-              value: (unwrappedArgs[0] as num).ceilToDouble(),
-            );
-          case 'concat':
-            return TypedValue(
-              type: 'string',
-              value: unwrappedArgs.map((v) => '$v').join(),
-            );
-          case 'charAt':
-            final str = '${unwrappedArgs[0] ?? ""}';
-            final idx = ((unwrappedArgs[1] as num?) ?? 0).floor();
-            return TypedValue(
-              type: 'string',
-              value: idx >= 0 && idx < str.length ? str[idx] : '',
-            );
-          case 'format':
-            var fmt = '${unwrappedArgs[0] ?? ""}';
-            for (var i = 1; i < unwrappedArgs.length; i++) {
-              fmt = fmt.replaceFirst('{${i - 1}}', '${unwrappedArgs[i] ?? ""}');
-            }
-            return TypedValue(type: 'string', value: fmt);
-          default:
-            final custom = context.callFunction(token, args);
-            if (custom != null) return custom;
-            throw Exception('Unknown function: $token');
+        checkFunctionArity(token, args.length);
+        if (_skipEvaluation) {
+          if (!isBuiltinFunction(token)) {
+            throw Exception('UNKNOWN_FUNCTION: Unknown function: $token');
+          }
+          return TypedValue(type: 'number', value: 1.0);
         }
+        final builtin = evaluateBuiltin(token, args);
+        if (builtin != null) return builtin;
+        final custom = context.callFunction(token, args);
+        if (custom != null) return custom;
+        throw Exception('UNKNOWN_FUNCTION: Unknown function: $token');
       }
 
+      if (_skipEvaluation) return TypedValue(type: 'number', value: 1.0);
       // Resolusi variabel/identifier dinamis
       final hookVal = context.get(token);
       if (hookVal != null) return hookVal;
@@ -1116,25 +1208,291 @@ class Evaluator {
       }
       throw Exception('$context: expected a point value, got type=${val.type}');
     }
+    if (val is ResolvedPoint) return (x: val.x, y: val.y);
     if (val is ({double x, double y})) return val;
     throw Exception('$context: cannot extract point from $val');
   }
 
+  void validatePathParameter(double t, String label, String query) {
+    if (!t.isFinite || t < 0 || t > 1) {
+      throw Exception(
+        'INVALID_VALUE: $query parameter t must be between 0 and 1, got $t for "$label"',
+      );
+    }
+  }
+
+  List<ResolvedTransformOp> objectTransformPipeline(
+    String id,
+    ResolvedObject obj,
+  ) {
+    final result = <ResolvedTransformOp>[...obj.transforms];
+    final seen = <String>{id};
+    String? parent = context.parentMap?[id];
+    while (parent != null && seen.add(parent)) {
+      final ancestor = context.objects?[parent];
+      if (ancestor != null) result.insertAll(0, ancestor.transforms);
+      parent = context.parentMap?[parent];
+    }
+    return result;
+  }
+
+  double numericQueryArgument(
+    String arg,
+    bool allowLength,
+    String functionName,
+  ) {
+    final result = Evaluator(
+      context,
+      allowUnknownIdentifiers: allowUnknownIdentifiers,
+      allowUnknownGeometryObjects: allowUnknownGeometryObjects,
+    ).evaluateTyped(arg);
+    if ((result.type != 'number' &&
+            !(allowLength && result.type == 'length')) ||
+        result.value is! num ||
+        (!(result.value as num).isFinite && functionName == 'polar')) {
+      throw Exception(
+        'INVALID_EXPRESSION: $functionName() requires a finite ${allowLength ? "number or length" : "number"}',
+      );
+    }
+    return (result.value as num).toDouble();
+  }
+
   Point2D resolvePointLikeArg(String arg) {
+    final obj = context.objects?[arg];
+    if (obj != null) {
+      if (obj is ResolvedPoint) {
+        return tfm.applyTransformPipeline((
+          x: obj.x,
+          y: obj.y,
+        ), queryTransforms(arg, true));
+      }
+      throw Exception('INVALID_EXPRESSION: Expected point: $arg');
+    }
     final resolved = context.resolveIdentifier(arg);
-    if (resolved is ({double x, double y})) return resolved;
-    if (context.objects == null) {
-      throw Exception('Cannot resolve point-like argument: $arg');
+    if (resolved is Point2D) return resolved;
+    final value = Evaluator(
+      context,
+      allowUnknownIdentifiers: allowUnknownIdentifiers,
+      allowUnknownGeometryObjects: allowUnknownGeometryObjects,
+    ).evaluate(arg);
+    return _extractPoint(value, 'INVALID_EXPRESSION: $arg');
+  }
+
+  List<ResolvedTransformOp> queryTransforms(String id, bool includeTarget) {
+    final requester = <String>{};
+    for (
+      String? p = context.currentObjectId;
+      p != null && requester.add(p);
+      p = context.parentMap?[p]
+    ) {}
+    final pipeline = <ResolvedTransformOp>[];
+    final seen = <String>{};
+    for (
+      String? p = id;
+      p != null && !requester.contains(p) && seen.add(p);
+      p = context.parentMap?[p]
+    ) {
+      if (includeTarget || p != id) {
+        final object = context.objects?[p];
+        if (object != null) pipeline.insertAll(0, object.transforms);
+      }
     }
-    final obj = context.objects![arg];
-    if (obj == null) {
-      throw Exception('Unknown object in point-like argument: $arg');
+    return pipeline;
+  }
+
+  ResolvedObject queryObject(ResolvedObject obj, String id) {
+    if (queryTransforms(id, true).isEmpty) return obj;
+    return ResolvedClone(
+      id: '__query__$id',
+      of: id,
+      children: [id],
+      meta: obj.meta,
+      transforms: queryTransforms(id, false),
+    );
+  }
+
+  ResolvedObject queryLine(ResolvedObject obj, String id) {
+    if (obj is! ResolvedLine) return obj;
+    final transforms = queryTransforms(id, true);
+    if (transforms.isEmpty) return obj;
+    final a = tfm.applyTransformPipeline((x: obj.x1, y: obj.y1), transforms);
+    final b = tfm.applyTransformPipeline((x: obj.x2, y: obj.y2), transforms);
+    return ResolvedLine(
+      id: id,
+      meta: obj.meta,
+      x1: a.x,
+      y1: a.y,
+      x2: b.x,
+      y2: b.y,
+    );
+  }
+
+  List<Point2D> intersectInQuerySpace(
+    ResolvedObject a,
+    String aId,
+    ResolvedObject b,
+    String bId,
+    String label,
+  ) {
+    final ta = queryTransforms(aId, true), tb = queryTransforms(bId, true);
+    if (ta.isEmpty && tb.isEmpty) return computeIntersections(a, b, label);
+    bool circular(ResolvedObject o) => o is ResolvedCircle || o is ResolvedArc;
+    if (circular(a) && circular(b)) {
+      if ([
+        ...ta,
+        ...tb,
+      ].any((op) => op is ScaleOp && (op.sx == 0 || op.sy == 0))) {
+        throw Exception('INVALID_EXPRESSION: Cannot invert a zero scale');
+      }
+      final points = intersectCircularBoundaries(
+        circularBoundary(a),
+        circularBoundary(b),
+        (p) => tfm.applyInverseTransformPipeline(
+          tfm.applyTransformPipeline(p, ta),
+          tb,
+        ),
+      );
+      return dedupePoints(
+        points.map((p) => tfm.applyTransformPipeline(p, ta)).toList(),
+      );
     }
-    return getPointFromObject(obj);
+    final frame = circular(a)
+        ? ta
+        : circular(b)
+        ? tb
+        : <ResolvedTransformOp>[];
+    if (frame.any((op) => op is ScaleOp && (op.sx == 0 || op.sy == 0))) {
+      throw Exception('INVALID_EXPRESSION: Cannot invert a zero scale');
+    }
+    Point2D toFrame(Point2D p, List<ResolvedTransformOp> pipeline) =>
+        tfm.applyInverseTransformPipeline(
+          tfm.applyTransformPipeline(p, pipeline),
+          frame,
+        );
+    final ResolvedObject left, right;
+    try {
+      left = circular(a) && identical(frame, ta)
+          ? a
+          : mapIntersectionObject(a, (p) => toFrame(p, ta));
+      right = circular(b) && identical(frame, tb)
+          ? b
+          : mapIntersectionObject(b, (p) => toFrame(p, tb));
+    } catch (error) {
+      if (!error.toString().contains(
+        'UNSUPPORTED_FEATURE: intersection of differently scaled circular boundaries',
+      )) {
+        rethrow;
+      }
+      if ([
+        ...ta,
+        ...tb,
+      ].any((op) => op is ScaleOp && (op.sx == 0 || op.sy == 0))) {
+        throw Exception('INVALID_EXPRESSION: Cannot invert a zero scale');
+      }
+      Point2D aToWorld(Point2D p) => tfm.applyTransformPipeline(p, ta);
+      Point2D bToWorld(Point2D p) => tfm.applyTransformPipeline(p, tb);
+      return intersectTransformedParts(
+        a,
+        b,
+        (p) => tfm.applyInverseTransformPipeline(aToWorld(p), tb),
+        (p) => tfm.applyInverseTransformPipeline(bToWorld(p), ta),
+        aToWorld,
+        bToWorld,
+        label,
+      );
+    }
+    return dedupePoints(
+      computeIntersections(
+        left,
+        right,
+        label,
+      ).map((p) => tfm.applyTransformPipeline(p, frame)).toList(),
+    );
+  }
+
+  ResolvedObject cloneTarget(ResolvedClone obj) {
+    final target = context.objects?[obj.of];
+    if (target == null) throw Exception('Unknown clone target: ${obj.of}');
+    return target;
+  }
+
+  Point2D clonePointAt(ResolvedClone obj, double t) {
+    final target = cloneTarget(obj);
+    var point = getPointAtObject(target, t, target.id);
+    if (target is! ResolvedClone) {
+      point = tfm.applyTransformPipeline(point, target.transforms);
+    }
+    return tfm.applyTransformPipeline(point, obj.transforms);
+  }
+
+  double? cloneSimilarityScale(ResolvedClone obj) {
+    final target = cloneTarget(obj);
+    Point2D map(Point2D p) {
+      if (target is! ResolvedClone) {
+        p = tfm.applyTransformPipeline(p, target.transforms);
+      }
+      return tfm.applyTransformPipeline(p, obj.transforms);
+    }
+
+    final o = map((x: 0, y: 0)), a = map((x: 1, y: 0)), b = map((x: 0, y: 1));
+    final ux = a.x - o.x, uy = a.y - o.y, vx = b.x - o.x, vy = b.y - o.y;
+    final u = _hypot(ux, uy), v = _hypot(vx, vy);
+    final tolerance = 1e-10 * math.max(1, math.max(u * u, v * v));
+    return (u * u - v * v).abs() <= tolerance &&
+            (ux * vx + uy * vy).abs() <= tolerance
+        ? (u + v) / 2
+        : null;
+  }
+
+  double cloneLength(ResolvedClone obj, double t) {
+    final scale = cloneSimilarityScale(obj);
+    if (scale != null) {
+      final target = cloneTarget(obj);
+      return scale * getSubLengthFromObject(target, t, target.id);
+    }
+    final target = cloneTarget(obj);
+    if (target is ResolvedRect) {
+      final w = target.width, h = target.height, perimeter = 2 * (w + h);
+      final stops = [
+        0.0,
+        w / perimeter,
+        (w + h) / perimeter,
+        (2 * w + h) / perimeter,
+        1.0,
+      ].where((u) => u < t).toList()..add(t);
+      double total = 0;
+      for (var i = 1; i < stops.length; i++) {
+        final p = clonePointAt(obj, stops[i - 1]),
+            q = clonePointAt(obj, stops[i]);
+        total += _hypot(q.x - p.x, q.y - p.y);
+      }
+      return total;
+    }
+    double integrate(double a, double b, Point2D p, Point2D q, int depth) {
+      final m = (a + b) / 2, r = clonePointAt(obj, m);
+      final chord = _hypot(q.x - p.x, q.y - p.y);
+      final split = _hypot(r.x - p.x, r.y - p.y) + _hypot(q.x - r.x, q.y - r.y);
+      if (depth == 0 || split - chord <= 1e-10 * math.max(1, split)) {
+        return split;
+      }
+      return integrate(a, m, p, r, depth - 1) +
+          integrate(m, b, r, q, depth - 1);
+    }
+
+    double total = 0;
+    var p = clonePointAt(obj, 0);
+    for (var i = 1; i <= 16; i++) {
+      final b = t * i / 16, q = clonePointAt(obj, b);
+      total += integrate(t * (i - 1) / 16, b, p, q, 18);
+      p = q;
+    }
+    return total;
   }
 
   double getLengthFromObject(ResolvedObject obj, String label) {
     switch (obj) {
+      case ResolvedClone():
+        return cloneLength(obj, 1);
       case ResolvedLine(:final x1, :final y1, :final x2, :final y2):
         return _hypot(x2 - x1, y2 - y1);
       case ResolvedRect(:final width, :final height):
@@ -1144,10 +1502,7 @@ class Evaluator {
       case ResolvedArc(:final radius, :final startAngle, :final endAngle):
         return radius * (endAngle - startAngle).abs();
       case ResolvedEllipse(:final rx, :final ry):
-        final h = math.pow(rx - ry, 2) / math.pow(rx + ry, 2);
-        return math.pi *
-            (rx + ry) *
-            (1 + (3 * h) / (10 + math.sqrt(4 - 3 * h)));
+        return ellipseArcLength(rx, ry);
       case ResolvedPath(:final segments, :final points, :final closed):
         if (segments.isNotEmpty) {
           return segments
@@ -1162,6 +1517,14 @@ class Evaluator {
               .reduce((a, b) => a + b);
         }
         return geom.polylineLength(points, true);
+      case ResolvedBoolean(:final segments, :final points):
+        if (segments.isNotEmpty) {
+          return segments.fold<double>(
+            0,
+            (sum, s) => sum + getLengthFromSegment(s, label),
+          );
+        }
+        return geom.polylineLength(points, true);
       case ResolvedQuadratic(
         :final x1,
         :final y1,
@@ -1170,11 +1533,10 @@ class Evaluator {
         :final x2,
         :final y2,
       ):
-        return geom.approximateQuadraticLength(
-          (x: x1, y: y1),
-          (x: cpx, y: cpy),
-          (x: x2, y: y2),
-        );
+        return bez.quadraticLength((x: x1, y: y1), (x: cpx, y: cpy), (
+          x: x2,
+          y: y2,
+        ));
       case ResolvedCubic(
         :final x1,
         :final y1,
@@ -1185,7 +1547,7 @@ class Evaluator {
         :final x2,
         :final y2,
       ):
-        return geom.approximateCubicLength(
+        return bez.cubicLength(
           (x: x1, y: y1),
           (x: cp1x, y: cp1y),
           (x: cp2x, y: cp2y),
@@ -1198,8 +1560,132 @@ class Evaluator {
     }
   }
 
+  double transformedHolePerimeter(
+    ResolvedObject obj,
+    Point2D Function(Point2D) outer,
+  ) {
+    Point2D map(Point2D p) =>
+        outer(tfm.applyTransformPipeline(p, obj.transforms));
+    if (obj is ResolvedClone) {
+      return transformedHolePerimeter(cloneTarget(obj), map);
+    }
+    final holes = switch (obj) {
+      ResolvedRect() => obj.holes,
+      ResolvedCircle() => obj.holes,
+      ResolvedEllipse() => obj.holes,
+      ResolvedPath() => obj.holes,
+      ResolvedPolygon() => obj.holes,
+      ResolvedBoolean() => obj.holes,
+      _ => <ResolvedHole>[],
+    };
+    double segmentLength(PathResolvedSegment s) {
+      switch (s) {
+        case LineSegment(:final x1, :final y1, :final x2, :final y2):
+          final p = map((x: x1, y: y1)), q = map((x: x2, y: y2));
+          return _hypot(q.x - p.x, q.y - p.y);
+        case QuadraticSegment(
+          :final x1,
+          :final y1,
+          :final cpx,
+          :final cpy,
+          :final x2,
+          :final y2,
+        ):
+          return bez.quadraticLength(
+            map((x: x1, y: y1)),
+            map((x: cpx, y: cpy)),
+            map((x: x2, y: y2)),
+          );
+        case CubicSegment(
+          :final x1,
+          :final y1,
+          :final cp1x,
+          :final cp1y,
+          :final cp2x,
+          :final cp2y,
+          :final x2,
+          :final y2,
+        ):
+          return bez.cubicLength(
+            map((x: x1, y: y1)),
+            map((x: cp1x, y: cp1y)),
+            map((x: cp2x, y: cp2y)),
+            map((x: x2, y: y2)),
+          );
+        case ArcSegment(
+          :final x1,
+          :final y1,
+          :final x2,
+          :final y2,
+          :final cx,
+          :final cy,
+          :final radius,
+          :final sweep,
+        ):
+          final c = map((x: cx, y: cy)),
+              a = map((x: cx + radius, y: cy)),
+              b = map((x: cx, y: cy + radius));
+          final start = math.atan2(y1 - cy, x1 - cx);
+          var end = math.atan2(y2 - cy, x2 - cx);
+          if (sweep == 1 && end < start) end += 2 * math.pi;
+          if (sweep == 0 && end > start) end -= 2 * math.pi;
+          double speed(double t) => _hypot(
+            -(a.x - c.x) * math.sin(t) + (b.x - c.x) * math.cos(t),
+            -(a.y - c.y) * math.sin(t) + (b.y - c.y) * math.cos(t),
+          );
+          double simpson(double l, double r) =>
+              (r - l) * (speed(l) + 4 * speed((l + r) / 2) + speed(r)) / 6;
+          double integrate(double l, double r, double whole, int depth) {
+            final m = (l + r) / 2, left = simpson(l, m), right = simpson(m, r);
+            if (depth == 0 ||
+                (left + right - whole).abs() <=
+                    1e-10 * math.max(1, whole.abs())) {
+              return left + right + (left + right - whole) / 15;
+            }
+            return integrate(l, m, left, depth - 1) +
+                integrate(m, r, right, depth - 1);
+          }
+          final l = math.min(start, end), r = math.max(start, end);
+          return integrate(l, r, simpson(l, r), 18);
+      }
+    }
+
+    return holes.fold<double>(
+      0,
+      (sum, hole) =>
+          sum +
+          hole.segments.fold<double>(
+            0,
+            (n, segment) => n + segmentLength(segment),
+          ),
+    );
+  }
+
   double getPerimeterFromObject(ResolvedObject obj, String label) {
+    double withHoles(double outer, List<ResolvedHole> holes) =>
+        outer +
+        holes.fold<double>(
+          0,
+          (sum, hole) =>
+              sum +
+              hole.segments.fold<double>(
+                0,
+                (value, segment) =>
+                    value + getLengthFromSegment(segment, label),
+              ),
+        );
     switch (obj) {
+      case ResolvedClone():
+        final target = cloneTarget(obj);
+        final scale = cloneSimilarityScale(obj);
+        if (scale != null) {
+          return scale * getPerimeterFromObject(target, target.id);
+        }
+        return cloneLength(obj, 1) +
+            transformedHolePerimeter(
+              target,
+              (p) => tfm.applyTransformPipeline(p, obj.transforms),
+            );
       case ResolvedCollection(:final children):
         return children.fold<double>(0, (sum, id) {
           final child = context.objects?[id];
@@ -1214,16 +1700,16 @@ class Evaluator {
           0,
           (sum, segment) => sum + getLengthFromSegment(segment, label),
         );
-      case ResolvedRect():
-      case ResolvedCircle():
-      case ResolvedEllipse():
-      case ResolvedPolygon():
-        return getLengthFromObject(obj, label);
-      case ResolvedPath(:final closed):
+      case ResolvedRect(:final holes):
+      case ResolvedCircle(:final holes):
+      case ResolvedEllipse(:final holes):
+      case ResolvedPolygon(:final holes):
+        return withHoles(getLengthFromObject(obj, label), holes);
+      case ResolvedPath(:final closed, :final holes):
         if (!closed) {
           throw Exception('Path "$label" must be closed to expose perimeter');
         }
-        return getLengthFromObject(obj, label);
+        return withHoles(getLengthFromObject(obj, label), holes);
       default:
         throw Exception('Unknown or invalid object in perimeter: $label');
     }
@@ -1256,11 +1742,10 @@ class Evaluator {
         :final x2,
         :final y2,
       ):
-        return geom.approximateQuadraticLength(
-          (x: x1, y: y1),
-          (x: cpx, y: cpy),
-          (x: x2, y: y2),
-        );
+        return bez.quadraticLength((x: x1, y: y1), (x: cpx, y: cpy), (
+          x: x2,
+          y: y2,
+        ));
       case CubicSegment(
         :final x1,
         :final y1,
@@ -1271,7 +1756,7 @@ class Evaluator {
         :final x2,
         :final y2,
       ):
-        return geom.approximateCubicLength(
+        return bez.cubicLength(
           (x: x1, y: y1),
           (x: cp1x, y: cp1y),
           (x: cp2x, y: cp2y),
@@ -1281,33 +1766,70 @@ class Evaluator {
   }
 
   double getAreaFromObject(ResolvedObject obj, String label) {
+    double withoutHoles(double value, List<ResolvedHole> holes) => math.max(
+      0.0,
+      value -
+          holes.fold<double>(
+            0,
+            (sum, h) => sum + area.closedSegmentsArea(h.segments),
+          ),
+    );
     switch (obj) {
+      case ResolvedClone():
+        final target = cloneTarget(obj);
+        Point2D map(Point2D p) {
+          if (target is! ResolvedClone) {
+            p = tfm.applyTransformPipeline(p, target.transforms);
+          }
+          return tfm.applyTransformPipeline(p, obj.transforms);
+        }
+        final o = map((x: 0, y: 0)),
+            a = map((x: 1, y: 0)),
+            b = map((x: 0, y: 1));
+        final determinant =
+            (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+        return getAreaFromObject(target, target.id) * determinant.abs();
       case ResolvedCollection(:final children):
         return children.fold<double>(0, (sum, id) {
           final child = context.objects?[id];
           if (child == null) throw Exception('Unknown collection child: $id');
           return sum + getAreaFromObject(child, id);
         });
-      case ResolvedBoolean():
-        final shape = normalizeClosedShape(obj, context.objects);
-        return geom.polygonArea(shape.outer) -
-            (shape.holes ?? []).fold<double>(
-              0,
-              (sum, ring) => sum + geom.polygonArea(ring),
-            );
-      case ResolvedRect(:final width, :final height):
-        return width * height;
-      case ResolvedCircle(:final radius):
-        return math.pi * radius * radius;
-      case ResolvedEllipse(:final rx, :final ry):
-        return math.pi * rx * ry;
-      case ResolvedPolygon(:final points):
-        return geom.polygonArea(points);
-      case ResolvedPath(:final points, :final closed):
+      case ResolvedBoolean(:final segments, :final points, :final holes):
+        return withoutHoles(
+          segments.isNotEmpty
+              ? area.closedSegmentsArea(segments)
+              : geom.polygonArea(points),
+          holes,
+        );
+      case ResolvedRect(:final width, :final height, :final holes):
+        return withoutHoles(width * height, holes);
+      case ResolvedCircle(:final radius, :final holes):
+        return withoutHoles(math.pi * radius * radius, holes);
+      case ResolvedEllipse(:final rx, :final ry, :final holes):
+        return withoutHoles(math.pi * rx * ry, holes);
+      case ResolvedPolygon(:final points, :final segments, :final holes):
+        return withoutHoles(
+          segments.isNotEmpty
+              ? area.closedSegmentsArea(segments)
+              : geom.polygonArea(points),
+          holes,
+        );
+      case ResolvedPath(
+        :final points,
+        :final segments,
+        :final holes,
+        :final closed,
+      ):
         if (!closed) {
           throw Exception('Path "$label" must be closed to expose area');
         }
-        return geom.polygonArea(points);
+        return withoutHoles(
+          segments.isNotEmpty
+              ? area.closedSegmentsArea(segments)
+              : geom.polygonArea(points),
+          holes,
+        );
       default:
         throw Exception('Unknown or invalid object in area: $label');
     }
@@ -1336,9 +1858,138 @@ class Evaluator {
     }
   }
 
+  ({double x, double y, double width, double height})
+  getWorldBoundingBoxForObject(ResolvedObject obj, String label) {
+    Point2D outer(Point2D point) {
+      return tfm.applyTransformPipeline(point, queryTransforms(label, false));
+    }
+
+    List<Point2D> points(
+      ResolvedObject item,
+      Point2D Function(Point2D) outer,
+      Set<String> seen,
+    ) {
+      if (!seen.add(item.id)) {
+        throw Exception('Circular geometry reference: ${item.id}');
+      }
+      Point2D map(Point2D p) =>
+          outer(tfm.applyTransformPipeline(p, item.transforms));
+      if (item is ResolvedClone) {
+        return points(cloneTarget(item), map, {...seen});
+      }
+      if (item is BaseResolvedGroup) {
+        return [
+          for (final id in item.children)
+            if (context.objects?[id] case final child?)
+              ...points(child, map, {...seen}),
+        ];
+      }
+      if (item is ResolvedRect || item is ResolvedText) {
+        final double x = item is ResolvedRect
+            ? item.x
+            : (item as ResolvedText).x;
+        final double y = item is ResolvedRect
+            ? item.y
+            : (item as ResolvedText).y;
+        final double w = item is ResolvedRect
+            ? item.width
+            : (item as ResolvedText).width;
+        final double h = item is ResolvedRect
+            ? item.height
+            : (item as ResolvedText).height;
+        return [
+          (x: x, y: y),
+          (x: x + w, y: y),
+          (x: x + w, y: y + h),
+          (x: x, y: y + h),
+        ].map(map).toList();
+      }
+      if (item is ResolvedCircle || item is ResolvedEllipse) {
+        final center = item is ResolvedCircle
+            ? (x: item.cx, y: item.cy)
+            : (x: (item as ResolvedEllipse).cx, y: item.cy);
+        final c = map(center);
+        final a = map(getPointAtObject(item, 0, item.id));
+        final b = map(getPointAtObject(item, 0.25, item.id));
+        final u = (x: a.x - c.x, y: a.y - c.y),
+            v = (x: b.x - c.x, y: b.y - c.y);
+        final xAngle = math.atan2(v.x, u.x), yAngle = math.atan2(v.y, u.y);
+        return [xAngle, xAngle + math.pi, yAngle, yAngle + math.pi]
+            .map(
+              (angle) => (
+                x: c.x + u.x * math.cos(angle) + v.x * math.sin(angle),
+                y: c.y + u.y * math.cos(angle) + v.y * math.sin(angle),
+              ),
+            )
+            .toList();
+      }
+      final segments = switch (item) {
+        ResolvedPath(:final segments) ||
+        ResolvedPolygon(:final segments) ||
+        ResolvedBoolean(:final segments) => segments,
+        ResolvedArc(
+          :final x1,
+          :final y1,
+          :final x2,
+          :final y2,
+          :final cx,
+          :final cy,
+          :final radius,
+          :final sweep,
+          :final largeArc,
+        ) =>
+          [
+            ArcSegment(
+              x1: x1,
+              y1: y1,
+              x2: x2,
+              y2: y2,
+              cx: cx,
+              cy: cy,
+              radius: radius,
+              sweep: sweep,
+              largeArc: largeArc,
+            ),
+          ],
+        ResolvedQuadratic(
+          :final x1,
+          :final y1,
+          :final cpx,
+          :final cpy,
+          :final x2,
+          :final y2,
+        ) =>
+          [QuadraticSegment(x1, y1, cpx, cpy, x2, y2)],
+        ResolvedCubic(
+          :final x1,
+          :final y1,
+          :final cp1x,
+          :final cp1y,
+          :final cp2x,
+          :final cp2y,
+          :final x2,
+          :final y2,
+        ) =>
+          [CubicSegment(x1, y1, cp1x, cp1y, cp2x, cp2y, x2, y2)],
+        _ => <PathResolvedSegment>[],
+      };
+      if (segments.isNotEmpty) {
+        return [
+          for (final segment in segments)
+            ...bounds.segmentEnvelopePoints(segment, map),
+        ];
+      }
+      return sampleObjectBoundaryPoints(item, item.id, 96).map(map).toList();
+    }
+
+    return bboxFromPoints(points(obj, outer, <String>{}));
+  }
+
   Point2D getPointAtObject(ResolvedObject obj, double t, String label) {
     final clamped = math.min(math.max(t, 0.0), 1.0);
     switch (obj) {
+      case ResolvedClone():
+        return clonePointAt(obj, clamped);
       case ResolvedLine(:final x1, :final y1, :final x2, :final y2):
         return geom.lerpPoint((x: x1, y: y1), (x: x2, y: y2), clamped);
       case ResolvedCircle(:final cx, :final cy, :final radius):
@@ -1416,6 +2067,11 @@ class Evaluator {
         }
         return pointAtPolyline(points, clamped, label, closed);
       case ResolvedPolygon(:final segments, :final points):
+        if (segments.isNotEmpty) {
+          return pointAtSegments(segments, clamped, label);
+        }
+        return pointAtPolyline(points, clamped, label, true);
+      case ResolvedBoolean(:final segments, :final points):
         if (segments.isNotEmpty) {
           return pointAtSegments(segments, clamped, label);
         }
@@ -1535,6 +2191,9 @@ class Evaluator {
   }
 
   Point2D getTangentAtObject(ResolvedObject obj, double t, String label) {
+    if (getLengthFromObject(obj, label) <= 0) {
+      throw Exception('TANGENT_NOT_FOUND: Path "$label" has zero length');
+    }
     final clamped = math.min(math.max(t, 0.0), 1.0);
     const eps = 1e-6;
 
@@ -1569,8 +2228,60 @@ class Evaluator {
     return (x: -tangent.y, y: tangent.x);
   }
 
+  Point2D closestPointOnCurve(Point2D ref, Point2D Function(double) point) {
+    double distance(double t) {
+      final p = point(t);
+      final dx = p.x - ref.x, dy = p.y - ref.y;
+      return dx * dx + dy * dy;
+    }
+
+    const steps = 128;
+    final samples = List.generate(steps + 1, (i) => distance(i / steps));
+    double best = samples[0], bestT = 0;
+    void consider(double t) {
+      final d = distance(t);
+      if (d < best) {
+        best = d;
+        bestT = t;
+      }
+    }
+
+    consider(1);
+    for (var i = 1; i < steps; i++) {
+      if (samples[i] > samples[i - 1] || samples[i] > samples[i + 1]) continue;
+      double a = (i - 1) / steps, b = (i + 1) / steps;
+      for (var j = 0; j < 52; j++) {
+        final l = a + (b - a) / 3, r = b - (b - a) / 3;
+        if (distance(l) <= distance(r)) {
+          b = r;
+        } else {
+          a = l;
+        }
+      }
+      consider((a + b) / 2);
+      consider(i / steps);
+    }
+    return point(bestT);
+  }
+
   Point2D getClosestPoint(Point2D ref, ResolvedObject obj, String label) {
+    if (obj is ResolvedClone ||
+        obj is ResolvedEllipse ||
+        obj is ResolvedQuadratic ||
+        obj is ResolvedCubic ||
+        obj is ResolvedBoolean ||
+        (obj is ResolvedPath && obj.segments.isNotEmpty) ||
+        (obj is ResolvedPolygon && obj.segments.isNotEmpty)) {
+      return closestPointOnCurve(ref, (t) => getPointAtObject(obj, t, label));
+    }
     switch (obj) {
+      case ResolvedRect(:final x, :final y, :final width, :final height):
+        return geom.closestPointOnPointPath(ref, [
+          (x: x, y: y),
+          (x: x + width, y: y),
+          (x: x + width, y: y + height),
+          (x: x, y: y + height),
+        ], true);
       case ResolvedPoint(:final x, :final y):
         return (x: x, y: y);
       case ResolvedLine(:final x1, :final y1, :final x2, :final y2):
@@ -1664,7 +2375,11 @@ class Evaluator {
         final dx = x2 - x1;
         final dy = y2 - y1;
         final len2 = dx * dx + dy * dy;
-        if (len2 == 0) return (x: x1, y: y1);
+        if (len2 == 0) {
+          throw Exception(
+            'INVALID_EXPRESSION: project() requires a nonzero-length line',
+          );
+        }
         final t = ((point.x - x1) * dx + (point.y - y1) * dy) / len2;
         return (x: x1 + t * dx, y: y1 + t * dy);
       default:
@@ -1696,10 +2411,12 @@ class Evaluator {
     String label,
   ) {
     final totalLen = getLengthFromObject(obj, label);
-    if (totalLen == 0.0) {
-      throw Exception('Path length is zero or unavailable for object "$label"');
+    if (!totalLen.isFinite || totalLen <= 0.0) {
+      throw Exception(
+        'PATH_LENGTH_UNAVAILABLE: Path length is zero or unavailable for object "$label"',
+      );
     }
-    if (targetLen < 0.0 || targetLen > totalLen) {
+    if (!targetLen.isFinite || targetLen < 0.0 || targetLen > totalLen) {
       throw Exception(
         'INVALID_T_AT_LENGTH: targetLength must be between 0 and total length ($totalLen), got $targetLen',
       );
@@ -1709,7 +2426,7 @@ class Evaluator {
 
     double low = 0.0;
     double high = 1.0;
-    for (int iter = 0; iter < 16; iter++) {
+    for (int iter = 0; iter < 48; iter++) {
       final mid = (low + high) / 2.0;
       final subLen = getSubLengthFromObject(obj, mid, label);
       if (subLen < targetLen) {
@@ -1726,13 +2443,38 @@ class Evaluator {
     if (t >= 1.0) return getLengthFromObject(obj, label);
 
     switch (obj) {
+      case ResolvedClone():
+        return cloneLength(obj, t);
       case ResolvedLine():
         return t * getLengthFromObject(obj, label);
       case ResolvedArc():
         return t * getLengthFromObject(obj, label);
       case ResolvedCircle():
-      case ResolvedEllipse():
+      case ResolvedRect():
         return t * getLengthFromObject(obj, label);
+      case ResolvedPath(:final segments):
+      case ResolvedPolygon(:final segments):
+      case ResolvedBoolean(:final segments):
+        if (segments.isEmpty) return t * getLengthFromObject(obj, label);
+        final lengths = segments
+            .map((s) => getLengthFromSegment(s, label))
+            .toList();
+        double remaining = lengths.fold<double>(0, (a, b) => a + b) * t,
+            total = 0;
+        for (var i = 0; i < segments.length; i++) {
+          final length = lengths[i];
+          if (remaining <= length) {
+            return total +
+                (length == 0
+                    ? 0
+                    : subLengthOfSegment(segments[i], remaining / length));
+          }
+          total += length;
+          remaining -= length;
+        }
+        return total;
+      case ResolvedEllipse(:final rx, :final ry):
+        return ellipseArcLength(rx, ry, t);
       case ResolvedQuadratic(
         :final x1,
         :final y1,
@@ -1741,12 +2483,10 @@ class Evaluator {
         :final x2,
         :final y2,
       ):
-        return geom.approximateSubQuadraticLength(
-          (x: x1, y: y1),
-          (x: cpx, y: cpy),
-          (x: x2, y: y2),
-          t,
-        );
+        return bez.quadraticLength((x: x1, y: y1), (x: cpx, y: cpy), (
+          x: x2,
+          y: y2,
+        ), t);
       case ResolvedCubic(
         :final x1,
         :final y1,
@@ -1757,7 +2497,7 @@ class Evaluator {
         :final x2,
         :final y2,
       ):
-        return geom.approximateSubCubicLength(
+        return bez.cubicLength(
           (x: x1, y: y1),
           (x: cp1x, y: cp1y),
           (x: cp2x, y: cp2y),
@@ -1775,6 +2515,44 @@ class Evaluator {
           prev = next;
         }
         return total;
+    }
+  }
+
+  double subLengthOfSegment(PathResolvedSegment segment, double t) {
+    switch (segment) {
+      case LineSegment():
+      case ArcSegment():
+        return t *
+            getLengthFromSegment(segment, segment.runtimeType.toString());
+      case QuadraticSegment(
+        :final x1,
+        :final y1,
+        :final cpx,
+        :final cpy,
+        :final x2,
+        :final y2,
+      ):
+        return bez.quadraticLength((x: x1, y: y1), (x: cpx, y: cpy), (
+          x: x2,
+          y: y2,
+        ), t);
+      case CubicSegment(
+        :final x1,
+        :final y1,
+        :final cp1x,
+        :final cp1y,
+        :final cp2x,
+        :final cp2y,
+        :final x2,
+        :final y2,
+      ):
+        return bez.cubicLength(
+          (x: x1, y: y1),
+          (x: cp1x, y: cp1y),
+          (x: cp2x, y: cp2y),
+          (x: x2, y: y2),
+          t,
+        );
     }
   }
 

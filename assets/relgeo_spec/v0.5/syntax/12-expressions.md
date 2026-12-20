@@ -49,88 +49,94 @@ Urutan prioritas operator:
 
 ## 12.2 Built-in Functions
 
-RelGeo menyediakan berbagai fungsi matematika dan geometri bawaan:
+Nama fungsi peka huruf besar-kecil. Tabel ini mengindeks fungsi publik DSL
+v0.5. Kontrak query geometri dan selector ada di
+[20. Geometry Queries](../geometry/20-geometry-queries.md), sedangkan aturan
+collection ada di [19. Collections](../geometry/19-collections.md).
 
 ### Matematika
 
-```txt
-min(a, b)           → nilai minimum
-max(a, b)           → nilai maksimum
-abs(x)              → nilai absolut
-clamp(x, min, max)  → membatasi x dalam rentang [min, max]
-round(x)            → pembulatan
-floor(x)            → pembulatan ke bawah
-ceil(x)             → pembulatan ke atas
-sqrt(x)             → akar kuadrat
-sin(angle)          → sinus (input: angle type)
-cos(angle)          → kosinus
-tan(angle)          → tangen
-```
+| Signature | Hasil |
+| --- | --- |
+| `min(a, ...)`, `max(a, ...)` | Nilai minimum atau maksimum dari satu atau lebih nilai numerik sejenis. |
+| `abs(x)`, `round(x)`, `floor(x)`, `ceil(x)` | Nilai numerik dengan tipe dan satuan masukan. Pembulatan memakai satuan yang telah dinormalisasi. `round` membulatkan nilai tepat setengah menuju positif tak hingga. |
+| `clamp(x, min, max)` | Membatasi nilai pada rentang inklusif. Ketiga nilai harus sejenis dan `min <= max`. |
+| `sqrt(x)`, `pow(base, exponent)` | Number. Masukan number tanpa satuan. `pow` mengikuti operator `^`. Akar negatif dan hasil di luar domain real ditolak. |
+| `sin(angle)`, `cos(angle)`, `tan(angle)` | Number. Sudut dinormalisasi ke radian. Number tanpa unit diperlakukan sebagai radian. `tan` menolak sudut jika nilai absolut kosinusnya paling besar `1e-15`. |
+
+Sisa `a % b` memakai pembagian terpotong menuju nol, sehingga
+`-5 % 3` menghasilkan `-2`. Pembagian atau sisa dengan pembagi nol,
+hasil non-finite, arity salah, dan tipe tidak kompatibel menghasilkan
+`INVALID_EXPRESSION` untuk kegagalan ekspresi umum. Kode khusus query tetap
+berlaku. Angka pada batas panjang dinormalisasi ke `scene.unit`.
 
 ### Geometri
 
-```txt
-distance(A, B)      → panjang antara dua titik
-length(path)        → panjang total geometri
-perimeter(shape)    → keliling closed-shape
-bbox(target)        → world-space bounding box minimum
-midpoint(A, B)      → titik tengah antara dua titik
-polar(C, r, angle)  → titik dari pusat, radius, dan sudut
-angleBetween(A, B)  → arah dari titik A ke titik B
-width(target)       → lebar bounding box target
-height(target)      → tinggi bounding box target
-minX(target)        → batas kiri bounding box target
-maxX(target)        → batas kanan bounding box target
-minY(target)        → batas atas bounding box target
-maxY(target)        → batas bawah bounding box target
-project(P, line)    → proyeksi ortogonal titik ke line
-reflect(P, target)  → refleksi titik terhadap point atau line
-pointAt(path, t)    → titik pada parameter t ∈ [0, 1]
-```
+| Signature | Hasil |
+| --- | --- |
+| `distance(A, B)`, `midpoint(A, B)`, `angleBetween(A, B)` | Length, point, dan angle dari dua point. |
+| `polar(C, radius, angle)` | Point dari center, radius berupa length atau angka dalam `scene.unit`, dan angle dalam radian atau literal sudut. |
+| `length(path)`, `perimeter(shape)`, `area(shape)` | Length lintasan, length keliling, dan area bentuk tertutup. |
+| `bbox(target)` | Record `bbox2d` world-space dengan `minX`, `maxX`, `minY`, `maxY`, `width`, `height`. |
+| `width(target)`, `height(target)`, `minX(target)`, `maxX(target)`, `minY(target)`, `maxY(target)` | Length dari bounds world-space. |
+| `pointAt(path, t)`, `tangentAt(path, t)`, `normalAt(path, t)`, `frameAt(path, t)` | Point, vector, vector, dan `frame2d`. Parameter berupa number tanpa satuan, finite dalam `[0,1]`. |
+| `tAtLength(path, distance)` | Number parameter `t` untuk jarak sepanjang lintasan. |
+| `closestPoint(P, path)`, `project(P, line)`, `reflect(P, target)` | Point. `P` harus point. Target refleksi berupa point atau line. |
+| `toWorld(P, object)`, `toLocal(P, object)` | Point dalam ruang tujuan berdasarkan transformasi objek. |
+| `intersection(A, B[, selector])` | Point atau collection sesuai konteks dan aturan bab 20.18. |
 
-Catatan:
+Argumen point menerima referensi point atau ekspresi yang menghasilkan
+point. Untuk pusat bentuk, gunakan referensi eksplisit seperti
+`circle1.center`. Referensi bentuk tidak otomatis dikonversi menjadi pusat.
+`angleBetween` memerlukan dua point berbeda. `project` memerlukan line
+dengan panjang bukan nol.
+`scene.scale` dan `view.scale` memengaruhi penyajian dan tidak mengubah
+hasil query model.
 
-1. `angleBetween(A, B)` pada v0.5 dibatasi untuk dua point, bukan overload vector-to-vector
-2. `bbox(target)` pada v0.5 menghasilkan record `bbox2d` minimum dengan field `minX`, `maxX`, `minY`, `maxY`, `width`, dan `height`
-3. family `width/height/minX/maxX/minY/maxY` pada v0.5 dibaca terhadap world-space bounding box target
-4. `project(P, line)` pada v0.5 hanya sah untuk target `line`
-5. `reflect(P, target)` pada v0.5 hanya sah untuk target `point` atau `line`
+Referensi geometri dari luar grup memakai koordinat hasil transformasi objek
+dan seluruh grup induknya. Referensi di dalam grup yang sama memakai ruang
+lokal grup tersebut. `toWorld` dan `toLocal` mengonversi koordinat melalui
+seluruh pipeline objek dan induknya.
+
+`distance`, `length`, `perimeter`, `width`, `height`, dan batas sumbu
+menghasilkan nilai length dalam `scene.unit`. Pembagian dua length menghasilkan
+number. `area` menghasilkan number dalam kuadrat `scene.unit`. `angleBetween`
+menghasilkan number dalam radian. `tangentAt` dan `normalAt` menghasilkan
+vector, sedangkan `pointAt` menghasilkan point.
 
 ### String
 
-```rg
-derived:
-  label: concat("Part-", partNo)
-  initial: charAt("Agus", 0)    # → "A"
-  info: format("{} × {}", width, height)
-```
+`concat(values...)` menggabungkan nilai scalar. `format(template, values...)`
+menerima placeholder berurutan `{}` atau berindeks `{0}`. Indeks dimulai
+dari nol dan boleh berulang. `{{` dan `}}` menghasilkan kurung literal.
+Mencampur kedua bentuk atau merujuk nilai yang tidak tersedia menghasilkan
+error. Nilai boolean ditulis `true` dan `false`. Angka finite ditulis
+secara konsisten tanpa locale, tanpa akhiran `.0` untuk bilangan bulat,
+dan `-0` menjadi `0`. Length menggunakan nilai yang dinormalisasi ke
+satuan scene.
 
-Kontrak minimum v0.5:
-
-```txt
-concat(...values)        -> string
-format(template, ...values) -> string
-charAt(text, index)      -> string
-```
-
-Catatan:
-
-1. `concat(...)` dan `format(...)` boleh menerima nilai non-string dan mengonversinya ke representasi string secara deterministik
-2. `format(...)` adalah surface formatting minimum, bukan bahasa formatting yang lebih luas
-3. `charAt(...)` mengambil satu karakter pada indeks yang diberikan
-4. `toString(...)` bukan bagian surface aktif v0.5
-
-Contoh tambahan:
+`charAt(text, index)` mengambil satu Unicode code point pada indeks
+integer zero-based. Indeks di luar string menghasilkan string kosong.
 
 ```rg
-derived:
-  note: format("R={} mm", radius)
-  tag: concat("Hole-", index)
+label: concat("Part-", partNo)
+info: format("{} × {}", width, height)
+repeatLabel: format("{0}-{0}", partNo)
+initial: charAt("Agus", 0)
 ```
 
-Jika fungsi tidak dikenal atau argumennya tidak valid terhadap kontrak tipenya, resolver harus menghasilkan `INVALID_EXPRESSION`.
+Dalam literal string, garis miring terbalik dapat mengapit tanda kutip atau
+sepasang garis miring terbalik. Urutan lain dipertahankan apa adanya.
 
----
+`toString` bukan fungsi DSL aktif.
+
+### Collection
+
+`count(items)` menghasilkan jumlah elemen array atau collection.
+`first(items)` dan `last(items)` menghasilkan elemen pertama atau terakhir
+sesuai urutan stabil. `count` pada input kosong menghasilkan 0. `first` dan
+`last` pada input kosong menghasilkan `INVALID_COLLECTION_ACCESS`.
+Ketiganya menerima tepat satu argumen.
 
 ## 12.3 Comparison Operators
 
@@ -157,6 +163,11 @@ Operator berikut didukung:
 !
 ```
 
+Operator logika menerima boolean dan memakai evaluasi short-circuit.
+Operand kanan `&&` tidak dievaluasi jika operand kiri `false`. Operand kanan
+`||` tidak dievaluasi jika operand kiri `true`. Sintaks kedua operand tetap
+diperiksa.
+
 ---
 
 ## 12.5 Ternary Expression
@@ -166,6 +177,9 @@ Format:
 ```txt
 condition ? valueA : valueB
 ```
+
+Kondisi harus boolean. Hanya cabang yang dipilih yang dievaluasi. Sintaks dan
+nama fungsi pada kedua cabang tetap diperiksa.
 
 Contoh:
 

@@ -3,6 +3,43 @@ import 'package:relgeo_flutter/relgeo_flutter.dart';
 
 void main() {
   group('RelGeo Evaluator & Unit System Port Test Suite', () {
+    test('expression functions follow the v0.5 contract', () {
+      final evaluator = Evaluator(SimpleEvalContext(scalars: {}));
+      expect(evaluator.evaluate('round(-1.5)'), -1);
+      expect(evaluator.evaluate('-5 % 3'), -2);
+      expect(evaluator.evaluate('format("{{{0}}}:{0}", 5)'), '{5}:5');
+      expect(evaluator.evaluate('charAt("a😀b", 1)'), '😀');
+      expect(evaluator.evaluate('true ? 4 : 1 / 0'), 4);
+      expect(evaluator.evaluate('false && (1 / 0 > 0)'), false);
+      for (final expression in [
+        'sqrt(-1)',
+        'pow(2)',
+        'tan(90deg)',
+        'true ? 4 : unknown()',
+      ]) {
+        expect(() => evaluator.evaluate(expression), throwsA(anything));
+      }
+    });
+
+    test('collection functions resolve in scalar derived values', () {
+      final scene = resolveGeometry({
+        'version': 0.5,
+        'scene': {'unit': 'px'},
+        'constants': {
+          'items': [2, 5, 9],
+        },
+        'derived': {
+          'n': 'count(items)',
+          'a': 'first(items)',
+          'z': 'last(items)',
+        },
+        'objects': {},
+      });
+      expect(scene.values, containsPair('n', 3));
+      expect(scene.values, containsPair('a', 2));
+      expect(scene.values, containsPair('z', 9));
+    });
+
     test('Kalkulasi Aritmatika Dasar', () {
       final context = SimpleEvalContext(scalars: {});
       final evaluator = Evaluator(context);
@@ -171,7 +208,7 @@ void main() {
       expect(evaluator.evaluate('perimeter(closedPath)'), 40.0);
       expect(
         evaluator.evaluate('concat("Part-", prefix, "-", count)'),
-        'Part-A-5.0',
+        'Part-A-5',
       );
       expect(evaluator.evaluate('charAt("Hello", 1)'), 'e');
       expect(evaluator.evaluate('format("ID: {0}", prefix)'), 'ID: A');
