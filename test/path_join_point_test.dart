@@ -61,7 +61,12 @@ void main() {
     final scene = resolveGeometry({
       'version': '0.5',
       'objects': {
-        'mark': {'type': 'point', 'at': [0, 0], 'pointShape': 'cross', 'color': 'red'},
+        'mark': {
+          'type': 'point',
+          'at': [0, 0],
+          'pointShape': 'cross',
+          'color': 'red',
+        },
         'red': {'type': 'point', 'at': 'mark'},
       },
     });

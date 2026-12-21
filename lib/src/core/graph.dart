@@ -323,9 +323,11 @@ List<String> getObjectDependencies(
     addRef(obj['at']);
     addRef(obj['from']);
     for (final value in [obj['pointShape'], obj['color']]) {
-      if (value is String && RegExp(r'^[a-zA-Z_][\w-]*$').hasMatch(value) &&
+      if (value is String &&
+          RegExp(r'^[a-zA-Z_][\w-]*$').hasMatch(value) &&
           !['parameters', 'constants', 'derived'].any(
-            (scope) => doc?[scope] is Map && (doc![scope] as Map).containsKey(value),
+            (scope) =>
+                doc?[scope] is Map && (doc![scope] as Map).containsKey(value),
           )) {
         continue;
       }
