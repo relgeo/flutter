@@ -31,6 +31,12 @@ constants:
 
 Diakses sebagai: `pageMargin.top`, `pageMargin.left`, dll.
 
+Object dengan beberapa field mempertahankan seluruh field, termasuk field
+bernama `value`. Bentuk pembungkus lama dengan satu field `value`, misalnya
+`margin: {value: 10mm}`, dibaca sebagai nilai `10mm`. Untuk menyimpan object
+yang hanya memiliki field `value`, gunakan `cfg: {value: {value: 1}}` sehingga
+`cfg.value` menghasilkan `1`.
+
 ---
 
 ## 9.3 Array Constants

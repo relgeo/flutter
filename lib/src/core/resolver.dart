@@ -4206,9 +4206,21 @@ ResolvedComponent resolveComponent(
     if (def is Map && {'string', 'enum'}.contains(def['type'])) {
       return <String>[];
     }
-    return getExpressionIdentifiers(
-      value,
-    ).where((dep) => definitions.containsKey(dep)).toList();
+    final tokens = Evaluator(createEvalContext(ctx)).tokenize(value);
+    final deps = <String>{};
+    for (var i = 0; i < tokens.length; i++) {
+      final token = tokens[i];
+      if (!RegExp(r'^[a-zA-Z_][a-zA-Z0-9_]*$').hasMatch(token) ||
+          (i > 0 && tokens[i - 1] == '.') ||
+          (knownFunctions.contains(token) &&
+              i + 1 < tokens.length &&
+              tokens[i + 1] == '(') ||
+          const {'true', 'false', 'null', 'undefined'}.contains(token)) {
+        continue;
+      }
+      if (definitions.containsKey(token)) deps.add(token);
+    }
+    return deps.toList();
   });
   for (final name in order) {
     final value = effective[name], def = definitions[name];
@@ -4627,7 +4639,10 @@ Map<String, dynamic> resolveValues(
     for (final entry in (doc['constants'] as Map).entries) {
       final id = entry.key.toString();
       final entryValue = entry.value;
-      final val = entryValue is Map && entryValue.containsKey('value')
+      final val =
+          entryValue is Map &&
+              entryValue.length == 1 &&
+              entryValue.containsKey('value')
           ? entryValue['value']
           : entryValue;
       scalars[id] = normalizeUnit(val, targetUnit);

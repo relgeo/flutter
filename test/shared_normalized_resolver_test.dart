@@ -103,6 +103,45 @@ void main() {
       }
     });
   }
+  for (final item in fixture['componentDependencies'] as List) {
+    final testCase = item as Map;
+    test('component dependencies: ${testCase['name']}', () {
+      final document = <String, dynamic>{
+        'version': '0.5',
+        'scene': {'unit': 'mm'},
+        'constants': testCase['constants'] ?? {},
+        'components': {
+          'c': {
+            'parameters': testCase['parameters'],
+            'objects': {
+              'panel': {'type': 'rect', 'size': testCase['size']},
+            },
+          },
+        },
+        'objects': {
+          'instance': {
+            'type': 'component',
+            'use': 'c',
+            'params': testCase['params'] ?? {},
+          },
+        },
+      };
+      if (testCase['error'] != null) {
+        expect(
+          () => resolveGeometry(document),
+          throwsA(
+            predicate(
+              (error) => error.toString().contains('Circular dependency'),
+            ),
+          ),
+        );
+      } else {
+        final panel =
+            resolveGeometry(document).objects['instance.panel'] as ResolvedRect;
+        expect([panel.width, panel.height], testCase['expected']);
+      }
+    });
+  }
   for (final unit in fixture['units'] as List) {
     for (final item in fixture['comparisons'] as List) {
       final testCase = item as Map;
