@@ -4328,9 +4328,19 @@ ResolvedComponent resolveComponent(
     }
   }
 
+  final inheritedScalars = {...ctx.scalars};
+  final inheritedObjects = {...ctx.objects};
+  for (final section in [compDef['derived'], compDef['objects']]) {
+    if (section is Map) {
+      for (final name in section.keys) {
+        inheritedScalars.remove(name);
+        inheritedObjects.remove(name);
+      }
+    }
+  }
   final nestedCtx = ResolveContext(
-    scalars: {...ctx.scalars, ...localScalars},
-    objects: {...ctx.objects},
+    scalars: {...inheritedScalars, ...localScalars},
+    objects: inheritedObjects,
     targetUnit: ctx.targetUnit,
     parentMap: ctx.parentMap,
     mode: ctx.mode,

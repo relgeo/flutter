@@ -331,6 +331,8 @@ List<String> getObjectDependencies(
       addRef(move['right']);
       addRef(move['up']);
       addRef(move['down']);
+      addRef(move['x']);
+      addRef(move['y']);
     }
   } else if (type == 'line') {
     addRef(obj['from']);
@@ -443,31 +445,71 @@ List<String> getObjectDependencies(
     final localObjects = innerObjects.keys.toSet();
     if (compDef != null && !componentStack.contains(obj['use'])) {
       final nextStack = {...componentStack, obj['use'].toString()};
+      final localDerived = compDef['derived'] is Map
+          ? (compDef['derived'] as Map).keys.toSet()
+          : <dynamic>{};
+      final outerIds = objectIds
+          .where(
+            (name) =>
+                !localParams.contains(name) &&
+                !localObjects.contains(name) &&
+                !localDerived.contains(name),
+          )
+          .toSet();
+      void addOuterRefs(dynamic value, Set<String> ids) {
+        for (final ref in extractObjectRefs(value, ids)) {
+          addRef(ref);
+        }
+      }
+
+      // Parameters resolve before local derived values and objects exist.
+      final defaultOuterIds = objectIds
+          .where((name) => !localParams.contains(name))
+          .toSet();
+      if (definitions is Map) {
+        for (final entry in definitions.entries) {
+          if (params is Map && params.containsKey(entry.key)) continue;
+          final def = entry.value;
+          if (def is Map && {'string', 'enum'}.contains(def['type'])) continue;
+          if (def is Map &&
+              def.containsKey('type') &&
+              !def.containsKey('default')) {
+            continue;
+          }
+          addOuterRefs(
+            def is Map && def.containsKey('default') ? def['default'] : def,
+            defaultOuterIds,
+          );
+        }
+      }
+      final derived = compDef['derived'];
+      if (derived is Map) {
+        for (final value in derived.values) {
+          addOuterRefs(
+            value is Map && value.containsKey('value') ? value['value'] : value,
+            outerIds,
+          );
+        }
+      }
       for (final inner in innerObjects.values) {
         if (inner is! Map) {
           continue;
         }
         for (final ref in getObjectDependencies(
-          'dummy',
+          '\u0000component',
           inner,
-          objectIds,
+          outerIds,
           null,
           doc,
           nextStack,
         )) {
-          if (!localParams.contains(ref) && !localObjects.contains(ref)) {
-            addRef(ref);
-          }
+          addRef(ref);
         }
       }
       final exports = compDef['exports'];
       if (exports is Map) {
         for (final value in exports.values) {
-          for (final ref in extractObjectRefs(value, objectIds)) {
-            if (!localParams.contains(ref) && !localObjects.contains(ref)) {
-              addRef(ref);
-            }
-          }
+          addOuterRefs(value, outerIds);
         }
       }
     }
