@@ -4213,10 +4213,32 @@ ResolvedComponent resolveComponent(
   for (final name in order) {
     final value = effective[name], def = definitions[name];
     final type = def is Map ? def['type'] : null;
+    final numeric = const {
+      'length',
+      'number',
+      'angle',
+      'percent',
+    }.contains(type);
+    final path = 'objects.$id.params.$name';
     if (isReference(name)) {
       localScalars[name] = value is String
           ? ctx.scalars[value] ?? value
           : value;
+    } else if (numeric && (value is! String || isNumericLiteral(value))) {
+      try {
+        localScalars[name] = normalizeDeclaredNumber(
+          value,
+          type as String,
+          ctx.targetUnit,
+          path,
+        );
+      } catch (_) {
+        throw SceneContractException(
+          'TYPE_MISMATCH',
+          path,
+          'Invalid $type value',
+        );
+      }
     } else if (type == 'string' || type == 'enum' || value is! String) {
       localScalars[name] = value;
     } else {
@@ -4234,12 +4256,12 @@ ResolvedComponent resolveComponent(
         createEvalContext(parameterCtx),
       ).evaluate(value);
     }
-    if (const {'length', 'number', 'angle', 'percent'}.contains(type)) {
+    if (numeric) {
       final result = localScalars[name];
       if (result is! num || !result.isFinite) {
         throw SceneContractException(
           'TYPE_MISMATCH',
-          'objects.$id.params.$name',
+          path,
           'Component parameter "$name" requires a finite number',
         );
       }
@@ -4604,8 +4626,11 @@ Map<String, dynamic> resolveValues(
   if (doc.containsKey('constants')) {
     for (final entry in (doc['constants'] as Map).entries) {
       final id = entry.key.toString();
-      final val = entry.value;
-      scalars[id] = val is String ? normalizeUnit(val, targetUnit) : val;
+      final entryValue = entry.value;
+      final val = entryValue is Map && entryValue.containsKey('value')
+          ? entryValue['value']
+          : entryValue;
+      scalars[id] = normalizeUnit(val, targetUnit);
     }
   }
 

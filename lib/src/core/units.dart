@@ -20,6 +20,19 @@ final _numberLiteral = RegExp(
   r'^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$',
 );
 
+bool isNumericLiteral(String value) =>
+    _numberLiteral.hasMatch(value.trim()) ||
+    _unitLiteral.hasMatch(value.trim());
+
+const _lengthInMm = <String, double>{
+  'px': 25.4 / 96,
+  'mm': 1,
+  'cm': 10,
+  'm': 1000,
+  'in': 25.4,
+  'ip': 25.4,
+};
+
 double normalizeDeclaredNumber(
   dynamic value,
   String type,
@@ -138,6 +151,9 @@ dynamic normalizeUnit(dynamic value, [LengthUnit targetUnit = LengthUnit.px]) {
     return double.parse(numericPart);
   }
 
-  final pxValue = convertToPx(strVal);
-  return convertFromPx(pxValue, targetUnit);
+  final result =
+      (double.parse(numericPart) * _lengthInMm[unit]!) /
+      _lengthInMm[targetUnitStr]!;
+  if (!result.isFinite) throw Exception('INVALID_UNIT_VALUE: $strVal');
+  return result;
 }
