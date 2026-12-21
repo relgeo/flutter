@@ -455,11 +455,14 @@ void main() {
           'type': 'point',
           'at': [10, 0],
         },
-        'axis': {'type': 'line', 'from': 'a', 'to': 'b'},
         'moved': {
-          'type': 'translate',
-          'target': 'axis',
-          'by': [3, 4],
+          'type': 'path',
+          'points': ['a', 'b'],
+          'transform': [
+            {
+              'translate': [3, 4],
+            },
+          ],
         },
         'reversed': {'type': 'reverse', 'target': 'moved'},
         'parallel': {

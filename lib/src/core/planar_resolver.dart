@@ -9,6 +9,19 @@ import 'evaluator.dart';
 import 'units.dart';
 import 'path_join.dart' as join;
 
+// Keep the operation's identity when its resolved surface is a path. Reverse
+// targets are restricted by the DSL contract even when a wrapper exposes one.
+class _ResolvedReversePath extends ResolvedPath {
+  _ResolvedReversePath({
+    required super.id,
+    required super.meta,
+    super.points,
+    super.segments,
+    super.closed,
+    super.holes,
+  });
+}
+
 Never _fail(
   String id,
   String field,
@@ -611,6 +624,25 @@ ResolvedObject resolvePlanarSourceOperation(
   if (target == null || targetId == null) {
     _fail(id, 'target', 'Target is not resolved', 'UNKNOWN_REFERENCE');
   }
+  if (type == 'reverse' &&
+      (target is _ResolvedReversePath ||
+          !(target is ResolvedLine ||
+              target is ResolvedArc ||
+              target is ResolvedCircle ||
+              target is ResolvedEllipse ||
+              target is ResolvedRect ||
+              target is ResolvedQuadratic ||
+              target is ResolvedCubic ||
+              target is ResolvedPath ||
+              target is ResolvedPolygon ||
+              target is ResolvedBoolean))) {
+    _fail(
+      id,
+      'target',
+      'Reverse target does not expose a reversible traversal surface',
+      'INVALID_REVERSE_TARGET',
+    );
+  }
   final bbox = geom.calculateBoundingBox(ctx.objects, targetIds: [targetId]);
   final evaluator = Evaluator(createEvalContext(ctx));
   final meta = Meta.fromJson(Map<String, dynamic>.from(obj['meta'] ?? {}));
@@ -620,7 +652,7 @@ ResolvedObject resolvePlanarSourceOperation(
       join.joinableSegments(targetId, ctx.objects, {}),
     );
     final closed = join.joinSourceClosed(targetId, ctx.objects);
-    resolved = ResolvedPath(
+    resolved = _ResolvedReversePath(
       id: id,
       meta: meta,
       segments: segments,
@@ -655,7 +687,7 @@ ResolvedObject resolvePlanarSourceOperation(
           points.first.y,
         ),
     ];
-    resolved = ResolvedPath(
+    resolved = _ResolvedReversePath(
       id: id,
       meta: meta,
       points: points,
