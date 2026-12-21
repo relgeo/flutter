@@ -364,11 +364,12 @@ Untuk spec aktif v0.5, coercion yang dianggap sah harus tetap sempit dan determi
 
 Aturan minimum:
 
-1. `length + length` dan `length - length` sah
-2. `number * length` dan `length / number` sah
-3. `number + number`, `number - number`, `number * number`, `number / number` sah
-4. `length * length` tidak sah
-5. operasi campuran yang mengaburkan makna geometri harus ditolak
+1. Nilai panjang dinormalisasi ke satuan resolusi sebelum aritmetika.
+2. Operator numerik menerima nilai tersebut bersama `number` dan menghasilkan
+   `number`. RelGeo tidak melacak pangkat dimensi hasil.
+3. Boolean, string, point, dan object tidak dikonversi menjadi angka untuk
+   aritmetika.
+4. Pembagian dan sisa dengan pembagi nol serta hasil non-finite ditolak.
 
 Contoh:
 
@@ -376,7 +377,8 @@ Contoh:
 10cm + 5mm     -> sah
 2 * 10cm       -> sah
 10cm / 2       -> sah
-10cm * 5cm     -> invalid
+10cm * 5cm     -> 50 dalam konteks cm² jika satuan resolusi cm
+2 / 10cm       -> pembagian angka setelah normalisasi
 10cm + true    -> invalid
 ```
 
@@ -384,7 +386,11 @@ Aturan unitless number:
 
 1. angka tanpa unit hanya boleh diperlakukan sebagai `length` bila konteksnya memang mengharapkan panjang
 2. di luar konteks panjang, angka tanpa unit tetap `number`
-3. implementasi tidak boleh mengonversi `number` ke `length` hanya karena "terasa masuk akal" tanpa konteks yang eksplisit
+3. pada field panjang, hasil number dibaca dalam satuan resolusi efektif
+
+Sudut dinormalisasi ke radian dan persentase ke proporsi tanpa bergantung
+pada satuan panjang. Deklarasi parameter tetap memvalidasi tipe inputnya.
+Arti luas atau volume ditentukan oleh rumus dan konteks pemakai.
 
 Aturan string coercion minimum:
 
@@ -393,8 +399,8 @@ Aturan string coercion minimum:
 
 Catatan:
 
-1. kontrak ini sengaja sempit agar bahasa tetap relation-first dan dapat diprediksi
-2. perluasan coercion di luar daftar ini sebaiknya diperlakukan sebagai proposal versi berikutnya, bukan asumsi aktif v0.5
+1. `scene.unit` atau `targetUnit` efektif menentukan satuan normalisasi.
+2. Skala scene dan view tidak mengubah nilai model.
 
 ---
 

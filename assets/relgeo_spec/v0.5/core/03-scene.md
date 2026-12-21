@@ -65,6 +65,10 @@ digunakan sebagai default.
 
 Semua nilai panjang pada dokumen dinormalisasi terhadap `scene.unit` selama proses resolve. Satuan eksplisit tetap diperbolehkan dan harus dikonversi ke unit scene sebelum dipakai oleh runtime geometri.
 
+Opsi resolver `targetUnit` dapat mengganti satuan resolusi tersebut. Hasil
+numerik ekspresi panjang mengikuti satuan resolusi efektif. Sudut memakai
+radian dan persen memakai proporsi, terlepas dari satuan panjang.
+
 > [!NOTE]
 > Angka tanpa unit di konteks yang mengharapkan panjang dibaca menggunakan `scene.unit`, kecuali aturan field tertentu menyatakan lain.
 

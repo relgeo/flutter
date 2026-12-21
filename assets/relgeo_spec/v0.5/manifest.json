@@ -3,10 +3,10 @@
   "specVersion": "0.5",
   "sourceDirectory": "spec/id",
   "assetDirectory": "assets/relgeo_spec/v0.5",
-  "revision": "e1b6484f6d34358ff788ba7f2bee5f746820cebe",
-  "sourceUrl": "https://github.com/relgeo/spec/tree/e1b6484f6d34358ff788ba7f2bee5f746820cebe/id",
+  "revision": "fa38cc620b275367ed82ed2650174070ee6ff18a",
+  "sourceUrl": "https://github.com/relgeo/spec/tree/fa38cc620b275367ed82ed2650174070ee6ff18a/id",
   "digestAlgorithm": "sha256",
-  "digest": "sha256:24a0d7b12503ffc7eaeaa664182a58546f76a161c4aad77a7bdeec7dbf6c7ab9",
+  "digest": "sha256:07a9b4b22f2c3304773ab49aa9b222066041ec53375f7226e2f85dc05db75989",
   "fileCount": 35,
   "files": [
     {
@@ -36,8 +36,8 @@
     },
     {
       "path": "core/03-scene.md",
-      "bytes": 9118,
-      "sha256": "98e784922bc6d93c6b7eddbdd9e9152553e054ab6cbd5ded1ef489bfa9462f63"
+      "bytes": 9334,
+      "sha256": "724cada9dc5e55642bacfe12ac37e2e04908ef0ca8a291231afd50005c664141"
     },
     {
       "path": "core/04-evaluation-order.md",
@@ -151,13 +151,13 @@
     },
     {
       "path": "syntax/07-type-system.md",
-      "bytes": 8328,
-      "sha256": "aad5c2a4a8e652a8ab499c9d050ce8e961ccb585a94137e8c54800dfb2b13c77"
+      "bytes": 8597,
+      "sha256": "d1a4e3f2b5455f48aff95d91502c30f562a06bab757f90beab3d6d2a078dc060"
     },
     {
       "path": "syntax/08-parameters.md",
-      "bytes": 2629,
-      "sha256": "eb35f641f20247fcc7190430a6d0f2bdf1b57ab2301375072caea24c2ad05794"
+      "bytes": 3022,
+      "sha256": "3380016f04211f91ad75d539950cd37b1dd993063072c677e74e3b365a96b5b3"
     },
     {
       "path": "syntax/09-constants.md",
@@ -166,8 +166,8 @@
     },
     {
       "path": "syntax/10-derived.md",
-      "bytes": 2440,
-      "sha256": "37e2329a61f63da900e66b714d3df53f762a127fa80aa8c16ce3280960ed6ee2"
+      "bytes": 2644,
+      "sha256": "4f196318a35c4718a8a90faa27b6eadab343def2739e5bdaae96c05a35e09515"
     },
     {
       "path": "syntax/11-profiles.md",
@@ -176,8 +176,8 @@
     },
     {
       "path": "syntax/12-expressions.md",
-      "bytes": 7491,
-      "sha256": "0c959129d3dff174583c8cbdbeff0ebe0c2600aa4c828111e11cb2e82d5545d8"
+      "bytes": 7862,
+      "sha256": "578e1d412d053808506ac187c63b5b407cb0e4aee0576fdb58f8fe4ee078424b"
     },
     {
       "path": "syntax/README.md",

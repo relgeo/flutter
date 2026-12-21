@@ -1482,7 +1482,7 @@ double _booleanCurveTolerance(ResolveContext ctx) {
   // output unit must not change the Boolean result.
   final scene = ctx.doc['scene'];
   final unit = scene is Map && scene['unit'] != null
-      ? LengthUnit.values.byName(scene['unit'].toString())
+      ? parseLengthUnit(scene['unit'].toString())
       : ctx.targetUnit;
   return convertFromPx(convertToPx('0.01mm'), unit);
 }
@@ -4174,12 +4174,16 @@ ResolvedComponent resolveComponent(
   final compName = obj['use'].toString();
   final compDef = ctx.doc['components'][compName] as Map;
 
-  final evalCtx = createEvalContext(ctx);
-  final Evaluator ev = Evaluator(evalCtx);
-
   final Map<String, dynamic> localScalars = {};
+  final definitions = Map<String, dynamic>.from(
+    compDef['parameters'] as Map? ?? {},
+  );
+  final supplied = Map<String, dynamic>.from(obj['params'] as Map? ?? {});
+  final inherited = supplied.containsKey('inherit')
+      ? resolveStructuredInherit(supplied['inherit'], ctx)
+      : <String, dynamic>{};
   bool isReference(String name) {
-    final def = (compDef['parameters'] as Map?)?[name];
+    final def = definitions[name];
     if (def is Map && def['type'] == 'objectRef') return true;
     final effects = compDef['effects'];
     return effects is Map &&
@@ -4188,43 +4192,57 @@ ResolvedComponent resolveComponent(
         );
   }
 
-  dynamic evaluateParam(String name, dynamic value) {
-    if (isReference(name) && value is String) {
-      return ctx.scalars[value] ?? value;
+  final effective = <String, dynamic>{
+    for (final entry in definitions.entries)
+      entry.key: entry.value is Map ? entry.value['default'] : entry.value,
+    ...inherited,
+    for (final entry in supplied.entries)
+      if (entry.key != 'inherit') entry.key: entry.value,
+  };
+  final order = sortNodes(definitions.keys.toList(), (name) {
+    final value = effective[name];
+    if (isReference(name) || value is! String) return <String>[];
+    final def = definitions[name];
+    if (def is Map && {'string', 'enum'}.contains(def['type'])) {
+      return <String>[];
     }
-    return value is String ? ev.evaluate(value) : value;
-  }
-
-  // Muat parameter default
-  if (compDef.containsKey('parameters')) {
-    for (final entry in (compDef['parameters'] as Map).entries) {
-      final pName = entry.key.toString();
-      final pDef = entry.value;
-      dynamic defaultVal = pDef is Map ? null : pDef;
-      if (pDef is Map && pDef.containsKey('default')) {
-        defaultVal = pDef['default'];
+    return getExpressionIdentifiers(
+      value,
+    ).where((dep) => definitions.containsKey(dep)).toList();
+  });
+  for (final name in order) {
+    final value = effective[name], def = definitions[name];
+    final type = def is Map ? def['type'] : null;
+    if (isReference(name)) {
+      localScalars[name] = value is String
+          ? ctx.scalars[value] ?? value
+          : value;
+    } else if (type == 'string' || type == 'enum' || value is! String) {
+      localScalars[name] = value;
+    } else {
+      final parameterCtx = ResolveContext(
+        scalars: {...ctx.scalars, ...localScalars},
+        objects: ctx.objects,
+        targetUnit: ctx.targetUnit,
+        parentMap: ctx.parentMap,
+        mode: ctx.mode,
+        textMetrics: ctx.textMetrics,
+        doc: ctx.doc,
+        scalarTypes: ctx.scalarTypes,
+      );
+      localScalars[name] = Evaluator(
+        createEvalContext(parameterCtx),
+      ).evaluate(value);
+    }
+    if (const {'length', 'number', 'angle', 'percent'}.contains(type)) {
+      final result = localScalars[name];
+      if (result is! num || !result.isFinite) {
+        throw SceneContractException(
+          'TYPE_MISMATCH',
+          'objects.$id.params.$name',
+          'Component parameter "$name" requires a finite number',
+        );
       }
-      localScalars[pName] = evaluateParam(pName, defaultVal);
-    }
-  }
-
-  // Override parameter
-  if (obj.containsKey('params')) {
-    final inheritedParams = (obj['params'] as Map).containsKey('inherit')
-        ? resolveStructuredInherit((obj['params'] as Map)['inherit'], ctx)
-        : <String, dynamic>{};
-
-    for (final entry in inheritedParams.entries) {
-      final pName = entry.key.toString();
-      final pVal = entry.value;
-      localScalars[pName] = evaluateParam(pName, pVal);
-    }
-
-    for (final entry in (obj['params'] as Map).entries) {
-      final pName = entry.key.toString();
-      if (pName == 'inherit') continue;
-      final pVal = entry.value;
-      localScalars[pName] = evaluateParam(pName, pVal);
     }
   }
 
@@ -4514,7 +4532,7 @@ Map<String, dynamic> resolveParameters(
   final targetUnit =
       options.targetUnit ??
       (doc['scene']?['unit'] != null
-          ? LengthUnit.values.byName(doc['scene']['unit'].toString())
+          ? parseLengthUnit(doc['scene']['unit'].toString())
           : LengthUnit.px);
   final Map<String, dynamic> scalars = {};
 
@@ -4538,7 +4556,27 @@ Map<String, dynamic> resolveParameters(
       }
 
       // Overrides
-      if (options.overrides != null && options.overrides!.containsKey(id)) {
+      final type = param is Map ? param['type'] : null;
+      if (type is String &&
+          {'length', 'number', 'angle', 'percent'}.contains(type)) {
+        final overridden = options.overrides?.containsKey(id) ?? false;
+        final effective = overridden ? options.overrides![id] : val;
+        final profileValues = options.profile == null
+            ? null
+            : (doc['profiles'] as Map?)?[options.profile];
+        final path = overridden
+            ? 'overrides.$id'
+            : profileValues is Map && profileValues.containsKey(id)
+            ? 'profiles.${options.profile}.$id'
+            : 'parameters.$id.default';
+        scalars[id] = normalizeDeclaredNumber(
+          effective,
+          type,
+          targetUnit,
+          path,
+        );
+      } else if (options.overrides != null &&
+          options.overrides!.containsKey(id)) {
         scalars[id] = options.overrides![id];
       } else {
         scalars[id] = val is String ? normalizeUnit(val, targetUnit) : val;
@@ -4558,7 +4596,7 @@ Map<String, dynamic> resolveValues(
   final targetUnit =
       options.targetUnit ??
       (doc['scene']?['unit'] != null
-          ? LengthUnit.values.byName(doc['scene']['unit'].toString())
+          ? parseLengthUnit(doc['scene']['unit'].toString())
           : LengthUnit.px);
   final scalars = resolveParameters(doc, options);
 
@@ -4995,7 +5033,7 @@ ResolvedScene resolveGeometry(
   final targetUnit =
       opt.targetUnit ??
       (sceneBlock?['unit'] != null
-          ? LengthUnit.values.byName(sceneBlock!['unit'].toString())
+          ? parseLengthUnit(sceneBlock!['unit'].toString())
           : LengthUnit.px);
   _validateSceneContract(sceneBlock, targetUnit);
   final textMetrics = opt.textMetrics ?? TextMetricsProvider();

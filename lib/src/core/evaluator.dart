@@ -132,7 +132,11 @@ class SimpleEvalContext extends EvalContext {
 }
 
 TypedValue wrap(dynamic val) {
-  if (val is TypedValue) return val;
+  if (val is TypedValue) {
+    return val.type == 'length'
+        ? TypedValue(type: 'number', value: val.value)
+        : val;
+  }
   if (val is num) return TypedValue(type: 'number', value: val.toDouble());
   if (val is bool) return TypedValue(type: 'boolean', value: val);
   if (val is String) return TypedValue(type: 'string', value: val);
@@ -163,6 +167,7 @@ class Evaluator {
   });
 
   dynamic evaluate(dynamic expression) {
+    // Geometry fields validate raw numbers with their own diagnostics.
     if (expression is num) return expression.toDouble();
     if (expression == null) return null;
 
@@ -179,11 +184,20 @@ class Evaluator {
       throw Exception('Unexpected token: ${_tokens[_pos]} at position $_pos');
     }
 
-    return unwrap(result);
+    final value = unwrap(result);
+    if (value is num && !value.isFinite) {
+      throw Exception('INVALID_EXPRESSION: Non-finite numeric result');
+    }
+    return value;
   }
 
-  TypedValue evaluateTyped(dynamic expression) {
+  TypedValue evaluateTyped(dynamic expression) => _evaluateTyped(expression);
+
+  TypedValue _evaluateTyped(dynamic expression, {bool checkFinite = true}) {
     if (expression is num) {
+      if (!expression.isFinite) {
+        throw Exception('INVALID_EXPRESSION: Non-finite numeric literal');
+      }
       return TypedValue(type: 'number', value: expression.toDouble());
     }
 
@@ -204,7 +218,14 @@ class Evaluator {
       throw Exception('Unexpected token: ${_tokens[_pos]}');
     }
 
-    return result;
+    final value = wrap(result);
+    if (checkFinite &&
+        value.type == 'number' &&
+        value.value is num &&
+        !(value.value as num).isFinite) {
+      throw Exception('INVALID_EXPRESSION: Non-finite numeric result');
+    }
+    return value;
   }
 
   List<String> tokenize(String expr) {
@@ -258,22 +279,13 @@ class Evaluator {
         }
       }
 
-      if (isDigit(ch)) {
-        var j = i + 1;
-        while (j < expr.length && isDigit(expr[j])) {
-          j++;
-        }
-        if (j < expr.length && expr[j] == '.') {
-          j++;
-          while (j < expr.length && isDigit(expr[j])) {
-            j++;
-          }
-        }
-        while (j < expr.length && RegExp(r'^[a-zA-Z%]$').hasMatch(expr[j])) {
-          j++;
-        }
-        tokens.add(expr.substring(i, j));
-        i = j;
+      if (isDigit(ch) ||
+          (ch == '.' && i + 1 < expr.length && isDigit(expr[i + 1]))) {
+        final match = RegExp(
+          r'^(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?(?:px|mm|cm|in|deg|rad|m|%(?![a-zA-Z0-9_.]))?',
+        ).firstMatch(expr.substring(i))!;
+        tokens.add(match[0]!);
+        i += match[0]!.length;
         continue;
       }
 
@@ -456,12 +468,13 @@ class Evaluator {
             "Arithmetic operations are only allowed on numbers/lengths",
           );
         }
-        result = TypedValue(
-          type: result.type == 'length' || term.type == 'length'
-              ? 'length'
-              : 'number',
-          value: token == '+' ? rVal + tVal : rVal - tVal,
-        );
+        final value = token == '+' ? rVal + tVal : rVal - tVal;
+        if (!value.isFinite) {
+          throw Exception(
+            'INVALID_EXPRESSION: Arithmetic produced a non-finite result',
+          );
+        }
+        result = TypedValue(type: 'number', value: value);
       } else {
         break;
       }
@@ -491,34 +504,20 @@ class Evaluator {
           );
         }
         if (token == '*') {
-          if (result.type == 'length' && factor.type == 'length') {
-            throw Exception('INVALID_EXPRESSION: Cannot multiply lengths');
-          }
-          result = TypedValue(
-            type: result.type == 'length' || factor.type == 'length'
-                ? 'length'
-                : 'number',
-            value: rVal * fVal,
-          );
+          result = TypedValue(type: 'number', value: rVal * fVal);
         } else if (token == '/') {
           if (fVal == 0) throw Exception("Division by zero");
-          if (result.type == 'number' && factor.type == 'length') {
-            throw Exception(
-              'INVALID_EXPRESSION: Cannot divide number by length',
-            );
-          }
-          result = TypedValue(
-            type: factor.type == 'length' ? 'number' : result.type,
-            value: rVal / fVal,
-          );
+          result = TypedValue(type: 'number', value: rVal / fVal);
         } else if (token == '%') {
-          if (result.type != 'number' || factor.type != 'number') {
-            throw Exception('INVALID_EXPRESSION: Remainder requires numbers');
-          }
           if (fVal == 0) {
             throw Exception('INVALID_EXPRESSION: Remainder by zero');
           }
           result = TypedValue(type: 'number', value: rVal.remainder(fVal));
+        }
+        if (result.value is num && !(result.value as num).isFinite) {
+          throw Exception(
+            'INVALID_EXPRESSION: Arithmetic produced a non-finite result',
+          );
         }
       } else {
         break;
@@ -618,7 +617,7 @@ class Evaluator {
 
   TypedValue evaluateMember(TypedValue obj, String member) {
     final val = context.getMember(obj, member);
-    if (val != null) return val;
+    if (val != null) return wrap(val);
 
     final rawObj = obj.value;
     if (rawObj is Point2D) {
@@ -643,7 +642,7 @@ class Evaluator {
         : unwrap(indexVal);
 
     final val = context.getIndex(arr, unwrappedIdx);
-    if (val != null) return val;
+    if (val != null) return wrap(val);
 
     if (unwrappedIdx is num) {
       final int idx = unwrappedIdx.toInt();
@@ -1100,7 +1099,7 @@ class Evaluator {
             'minY',
             'maxY',
           }.contains(token)) {
-            return TypedValue(type: 'length', value: computedVal);
+            return TypedValue(type: 'number', value: computedVal);
           }
           if (token == 'tangentAt' || token == 'normalAt') {
             return TypedValue(type: 'vector', value: computedVal);
@@ -1139,7 +1138,7 @@ class Evaluator {
       if (_skipEvaluation) return TypedValue(type: 'number', value: 1.0);
       // Resolusi variabel/identifier dinamis
       final hookVal = context.get(token);
-      if (hookVal != null) return hookVal;
+      if (hookVal != null) return wrap(hookVal);
 
       final reconstructed = tryReconstructAndResolve(token);
       if (reconstructed != null) return reconstructed;
@@ -1154,8 +1153,10 @@ class Evaluator {
     }
 
     // Literil bilangan atau unit ukuran
-    if (RegExp(r'^\d+(?:\.\d+)?(?:deg|rad)$').hasMatch(token)) {
-      final valStr = token.replaceAll(RegExp(r'[a-zA-Z]+'), '');
+    if (RegExp(
+      r'^(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?(?:deg|rad)$',
+    ).hasMatch(token)) {
+      final valStr = token.replaceFirst(RegExp(r'(?:deg|rad)$'), '');
       final val = double.parse(valStr);
       return TypedValue(
         type: 'number',
@@ -1163,15 +1164,21 @@ class Evaluator {
       );
     }
 
-    if (RegExp(r'^\d+(?:\.\d+)?[a-zA-Z%]+$').hasMatch(token)) {
+    if (RegExp(
+      r'^(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?(?:px|mm|cm|in|m|%)$',
+    ).hasMatch(token)) {
       return TypedValue(
-        type: 'length',
+        type: 'number',
         value: normalizeUnit(token, context.targetUnit),
       );
     }
 
-    if (RegExp(r'^\d+(?:\.\d+)?$').hasMatch(token)) {
-      return TypedValue(type: 'number', value: double.parse(token));
+    if (RegExp(r'^(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?$').hasMatch(token)) {
+      final value = double.parse(token);
+      if (!value.isFinite) {
+        throw Exception('INVALID_EXPRESSION: Non-finite numeric literal');
+      }
+      return TypedValue(type: 'number', value: value);
     }
 
     throw Exception('Invalid token: $token');
@@ -1245,7 +1252,7 @@ class Evaluator {
       context,
       allowUnknownIdentifiers: allowUnknownIdentifiers,
       allowUnknownGeometryObjects: allowUnknownGeometryObjects,
-    ).evaluateTyped(arg);
+    )._evaluateTyped(arg, checkFinite: false);
     if ((result.type != 'number' &&
             !(allowLength && result.type == 'length')) ||
         result.value is! num ||

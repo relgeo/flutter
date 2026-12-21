@@ -9,22 +9,59 @@ const double mToPx = (96.0 / 2.54) * 100.0;
 const double inToPx = 96.0;
 const double degToRad = 3.141592653589793 / 180.0;
 
+LengthUnit parseLengthUnit(String name) =>
+    name == 'in' ? LengthUnit.ip : LengthUnit.values.byName(name);
+
+final _unitLiteral = RegExp(
+  r'^([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)(px|mm|cm|m|in|ip|%|deg|rad)$',
+);
+
+final _numberLiteral = RegExp(
+  r'^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$',
+);
+
+double normalizeDeclaredNumber(
+  dynamic value,
+  String type,
+  LengthUnit unit,
+  String path,
+) {
+  final text = value is String ? value.trim() : '';
+  final match = _unitLiteral.firstMatch(text);
+  final suffix = match?.group(2);
+  final allowed = switch (type) {
+    'length' => {'px', 'mm', 'cm', 'm', 'in', 'ip'},
+    'angle' => {'deg', 'rad'},
+    'percent' => {'%'},
+    _ => <String>{},
+  };
+  if (!(value is num ||
+      _numberLiteral.hasMatch(text) ||
+      (match != null && allowed.contains(suffix)))) {
+    throw Exception('TYPE_MISMATCH: Invalid $type value at $path');
+  }
+  final result = value is num ? value.toDouble() : normalizeUnit(text, unit);
+  if (result is! num || !result.isFinite) {
+    throw Exception('TYPE_MISMATCH: Invalid $type value at $path');
+  }
+  return result.toDouble();
+}
+
 double convertToPx(dynamic value) {
   if (value is num) return value.toDouble();
 
   final strVal = value.toString().trim();
-  final match = RegExp(
-    r'^([+-]?[\d.-]+)(px|mm|cm|m|in|ip|%|deg|rad)$',
-  ).firstMatch(strVal);
+  final match = _unitLiteral.firstMatch(strVal);
   if (match == null) {
     final double? parsed = double.tryParse(strVal);
-    if (parsed == null) {
+    if (parsed == null || !parsed.isFinite) {
       throw Exception('INVALID_UNIT_VALUE: $strVal');
     }
     return parsed;
   }
 
   final numVal = double.parse(match.group(1)!);
+  if (!numVal.isFinite) throw Exception('INVALID_UNIT_VALUE: $strVal');
   final unit = match.group(2)!;
 
   if (unit == '%') {
@@ -82,16 +119,20 @@ dynamic normalizeUnit(dynamic value, [LengthUnit targetUnit = LengthUnit.px]) {
 
   final strVal = value.toString().trim();
 
-  final unitMatch = RegExp(
-    r'^([+-]?[\d.-]+)(px|mm|cm|m|in|ip|%|deg|rad)$',
-  ).firstMatch(strVal);
+  final unitMatch = _unitLiteral.firstMatch(strVal);
   if (unitMatch == null) {
     final parsed = double.tryParse(strVal);
+    if (parsed != null && !parsed.isFinite) {
+      throw Exception('INVALID_UNIT_VALUE: $strVal');
+    }
     return parsed ?? value;
   }
 
   final numericPart = unitMatch.group(1)!;
   final unit = unitMatch.group(2)!;
+  if (unit == 'deg' || unit == 'rad' || unit == '%') {
+    return convertToPx(strVal);
+  }
   final targetUnitStr = targetUnit == LengthUnit.ip ? 'in' : targetUnit.name;
   if (unit == targetUnitStr || (targetUnit == LengthUnit.ip && unit == 'ip')) {
     return double.parse(numericPart);
