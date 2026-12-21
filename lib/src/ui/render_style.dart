@@ -174,7 +174,7 @@ class RenderStyle {
     }
 
     if (meta.opacity != null) {
-      color = color.withValues(alpha: color.a * meta.opacity!);
+      color = color.withValues(alpha: meta.opacity!);
     }
 
     paint.color = color;
