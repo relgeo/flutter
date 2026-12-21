@@ -38,6 +38,9 @@ Parameter `length` tetap menerima input panjang dengan satuan atau angka
 dalam satuan resolusi. Parameter `angle` dinormalisasi ke radian dan
 `percent` ke proporsi, misalnya `90deg` menjadi `π/2` dan `50%` menjadi
 `0.5`. Nilai numerik hasil evaluasi parameter dipakai sebagai `number`.
+Parameter lokal component dapat memakai ekspresi numerik sebagai default, misalnya
+`default: base * 2`. Referensi parameter lokal diselesaikan menurut dependensinya.
+Default dan profile parameter root menggunakan nilai literal bertipe.
 Parameter `number` menolak suffix satuan. Aturan yang sama berlaku untuk
 default, profile, dan override.
 

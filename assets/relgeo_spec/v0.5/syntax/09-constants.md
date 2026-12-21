@@ -60,7 +60,8 @@ Diakses sebagai: `holePattern[0]`, `holePattern[1]`, dll.
 
 - Constants **tidak dapat diubah** oleh `profiles` (profiles hanya boleh override `parameters`)
 - Constants dievaluasi sebelum `derived` dan `objects`
-- Constants boleh merujuk ke constant lain, selama tidak membentuk dependency melingkar
+- Nilai konstanta berupa identifier tunggal yang cocok dengan nama parameter atau konstanta dibaca sebagai referensi. Referensi konstanta boleh ditulis sebelum atau sesudah deklarasi sumbernya. Siklus menghasilkan `CIRCULAR_DEPENDENCY`.
+- Untuk menulis teks yang sama dengan nama parameter atau konstanta, gunakan pembungkus literal, misalnya `label: {value: p}`. Field di dalam object dan elemen array diperlakukan sebagai nilai literal.
 - Structured constants boleh dipakai sebagai sumber `inherit` pada surface map yang mendukung `inherit`
 
 ---

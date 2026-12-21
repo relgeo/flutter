@@ -3,10 +3,10 @@
   "specVersion": "0.5",
   "sourceDirectory": "spec/id",
   "assetDirectory": "assets/relgeo_spec/v0.5",
-  "revision": "1b9bf40016b3ab461f72ac5428aa9390064e775e",
-  "sourceUrl": "https://github.com/relgeo/spec/tree/1b9bf40016b3ab461f72ac5428aa9390064e775e/id",
+  "revision": "221ec704b93008239b4258ab649172a4aa7b5274",
+  "sourceUrl": "https://github.com/relgeo/spec/tree/221ec704b93008239b4258ab649172a4aa7b5274/id",
   "digestAlgorithm": "sha256",
-  "digest": "sha256:f10635237179ca801ed9105b26ebff90ab2a3075dcaabf615fb054b8e877001c",
+  "digest": "sha256:e449a90cbbb979faee76dfa6457f4e093dd70387fbe5dbc8be7b8236dac7d670",
   "fileCount": 35,
   "files": [
     {
@@ -156,13 +156,13 @@
     },
     {
       "path": "syntax/08-parameters.md",
-      "bytes": 3022,
-      "sha256": "3380016f04211f91ad75d539950cd37b1dd993063072c677e74e3b365a96b5b3"
+      "bytes": 3258,
+      "sha256": "8f4b87f6e30722ee7ebb348c9b292a4461ee455a2ef37851f114f3eebce80cec"
     },
     {
       "path": "syntax/09-constants.md",
-      "bytes": 1653,
-      "sha256": "6fa72683e5dcde7021d71129e89fb84228b9d07bf24dea3301eef9827a9a8986"
+      "bytes": 2004,
+      "sha256": "e6f537009605199d6359db34833c49674cb54f972946e095c57240390eeede66"
     },
     {
       "path": "syntax/10-derived.md",

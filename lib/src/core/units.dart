@@ -3,17 +3,42 @@ library;
 
 import '../geometry/types.dart';
 
+class SceneContractException implements Exception {
+  final String code;
+  final String path;
+  final String message;
+  final String phase;
+  final String severity = 'error';
+
+  const SceneContractException(
+    this.code,
+    this.path,
+    this.message, {
+    this.phase = 'validate',
+  });
+
+  @override
+  String toString() => '$code at $path: $message';
+}
+
 const double mmToPx = 96.0 / 25.4;
 const double cmToPx = 96.0 / 2.54;
 const double mToPx = (96.0 / 2.54) * 100.0;
 const double inToPx = 96.0;
 const double degToRad = 3.141592653589793 / 180.0;
 
-LengthUnit parseLengthUnit(String name) =>
-    name == 'in' ? LengthUnit.ip : LengthUnit.values.byName(name);
+LengthUnit parseLengthUnit(String name) => name == 'in'
+    ? LengthUnit.ip
+    : name == 'ip'
+    ? throw SceneContractException(
+        'INVALID_UNIT_VALUE',
+        'scene.unit',
+        'Use in for inches',
+      )
+    : LengthUnit.values.byName(name);
 
 final _unitLiteral = RegExp(
-  r'^([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)(px|mm|cm|m|in|ip|%|deg|rad)$',
+  r'^([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)(px|mm|cm|m|in|%|deg|rad)$',
 );
 
 final _numberLiteral = RegExp(
@@ -30,7 +55,6 @@ const _lengthInMm = <String, double>{
   'cm': 10,
   'm': 1000,
   'in': 25.4,
-  'ip': 25.4,
 };
 
 double normalizeDeclaredNumber(
@@ -43,7 +67,7 @@ double normalizeDeclaredNumber(
   final match = _unitLiteral.firstMatch(text);
   final suffix = match?.group(2);
   final allowed = switch (type) {
-    'length' => {'px', 'mm', 'cm', 'm', 'in', 'ip'},
+    'length' => {'px', 'mm', 'cm', 'm', 'in'},
     'angle' => {'deg', 'rad'},
     'percent' => {'%'},
     _ => <String>{},
@@ -51,11 +75,11 @@ double normalizeDeclaredNumber(
   if (!(value is num ||
       _numberLiteral.hasMatch(text) ||
       (match != null && allowed.contains(suffix)))) {
-    throw Exception('TYPE_MISMATCH: Invalid $type value at $path');
+    throw SceneContractException('TYPE_MISMATCH', path, 'Invalid $type value');
   }
   final result = value is num ? value.toDouble() : normalizeUnit(text, unit);
   if (result is! num || !result.isFinite) {
-    throw Exception('TYPE_MISMATCH: Invalid $type value at $path');
+    throw SceneContractException('TYPE_MISMATCH', path, 'Invalid $type value');
   }
   return result.toDouble();
 }
@@ -89,7 +113,6 @@ double convertToPx(dynamic value) {
     case 'm':
       return numVal * mToPx;
     case 'in':
-    case 'ip':
       return numVal * inToPx;
     case 'deg':
       return numVal * degToRad;
@@ -147,7 +170,7 @@ dynamic normalizeUnit(dynamic value, [LengthUnit targetUnit = LengthUnit.px]) {
     return convertToPx(strVal);
   }
   final targetUnitStr = targetUnit == LengthUnit.ip ? 'in' : targetUnit.name;
-  if (unit == targetUnitStr || (targetUnit == LengthUnit.ip && unit == 'ip')) {
+  if (unit == targetUnitStr) {
     return double.parse(numericPart);
   }
 
