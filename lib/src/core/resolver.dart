@@ -4199,11 +4199,9 @@ ResolvedComponent resolveComponent(
   final effective = <String, dynamic>{
     for (final entry in definitions.entries)
       entry.key:
-          entry.value is Map &&
-              (entry.value.containsKey('type') ||
-                  (entry.value.length == 1 &&
-                      entry.value.containsKey('default')))
-          ? entry.value['default']
+          isParameterDeclaration(entry.value) &&
+              (entry.value as Map).containsKey('default')
+          ? (entry.value as Map)['default']
           : entry.value,
     ...inherited,
     for (final entry in supplied.entries)
@@ -4649,9 +4647,7 @@ Map<String, dynamic> resolveParameters(
     final param = entry.value;
     final typed = param is Map && param.containsKey('type');
     dynamic value =
-        param is Map &&
-            param.containsKey('default') &&
-            (typed || param.length == 1)
+        isParameterDeclaration(param) && (param as Map).containsKey('default')
         ? param['default']
         : param;
     final profile = options.profile == null ? null : profiles[options.profile];
@@ -4671,6 +4667,7 @@ Map<String, dynamic> resolveParameters(
       path,
       options.overrides,
       id,
+      !typed,
     );
   }
   return scalars;

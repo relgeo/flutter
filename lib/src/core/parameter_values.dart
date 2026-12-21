@@ -1,6 +1,27 @@
 import '../geometry/types.dart';
 import 'units.dart';
 
+/// Recognize legacy parameter wrappers that omitted the type field.
+bool isParameterDeclaration(dynamic value) {
+  if (value is! Map) return false;
+  const fields = {
+    'type',
+    'default',
+    'label',
+    'description',
+    'min',
+    'max',
+    'step',
+    'options',
+    'values',
+    'items',
+    'properties',
+    'unit',
+  };
+  return value.containsKey('type') ||
+      (value.containsKey('default') && value.keys.every(fields.contains));
+}
+
 /// Normalize declared values recursively while preserving explicitly typed text.
 dynamic normalizeParameterValue(
   dynamic value,
@@ -9,11 +30,20 @@ dynamic normalizeParameterValue(
   String path, [
   Map<String, dynamic>? overrides,
   String? overridePath,
+  bool legacyDeclarations = false,
 ]) {
   if (overridePath != null &&
       overrides != null &&
       overrides.containsKey(overridePath)) {
     value = overrides[overridePath];
+  }
+  if (legacyDeclarations &&
+      definition == null &&
+      isParameterDeclaration(value) &&
+      (value as Map).containsKey('default')) {
+    final declaration = value;
+    definition = declaration.containsKey('type') ? declaration : null;
+    value = declaration['default'];
   }
   final Map<dynamic, dynamic> def = definition is Map ? definition : {};
   final String? type = definition is String
@@ -31,6 +61,7 @@ dynamic normalizeParameterValue(
     '$path$suffix',
     overrides,
     overridePath == null ? null : '$overridePath$suffix',
+    legacyDeclarations,
   );
   if (const {'length', 'number', 'angle', 'percent'}.contains(type)) {
     return normalizeDeclaredNumber(value, type!, unit, path);
