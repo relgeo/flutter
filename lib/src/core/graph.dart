@@ -430,8 +430,27 @@ List<String> getObjectDependencies(
       for (final entry in params.entries) {
         final definition = definitions is Map ? definitions[entry.key] : null;
         final paramType = definition is Map ? definition['type'] : null;
-        if (paramType != 'string' && paramType != 'enum') {
-          addDeepDeps(entry.value, addRef);
+        // Structured values are normalized as literals. Their fields are not
+        // expressions in the surrounding scope.
+        if (entry.key == 'inherit' ||
+            (paramType != 'string' &&
+                paramType != 'enum' &&
+                entry.value is String)) {
+          final effects = component is Map ? component['effects'] : null;
+          final isReference =
+              paramType == 'objectRef' ||
+              (effects is Map &&
+                  effects.values.any(
+                    (effect) => effect is Map && effect['target'] == entry.key,
+                  ));
+          for (final ref in extractObjectRefs(entry.value, objectIds)) {
+            if (entry.key == 'inherit' ||
+                isReference ||
+                definitions is! Map ||
+                !definitions.containsKey(ref.split('.').first)) {
+              addRef(ref);
+            }
+          }
         }
       }
     }
@@ -476,10 +495,10 @@ List<String> getObjectDependencies(
               !def.containsKey('default')) {
             continue;
           }
-          addOuterRefs(
-            def is Map && def.containsKey('default') ? def['default'] : def,
-            defaultOuterIds,
-          );
+          final value = def is Map && def.containsKey('default')
+              ? def['default']
+              : def;
+          if (value is String) addOuterRefs(value, defaultOuterIds);
         }
       }
       final derived = compDef['derived'];
