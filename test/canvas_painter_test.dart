@@ -33,6 +33,87 @@ ResolvedScene _baseScene() {
 }
 
 void main() {
+  test(
+    'model presentation keeps result strokes physical and work strokes on screen',
+    () async {
+      final line = ResolvedLine(
+        id: 'line',
+        meta: Meta(stroke: '#000000', strokeWidth: 2),
+        x1: 0,
+        y1: 20,
+        x2: 100,
+        y2: 20,
+      );
+      final scene = ResolvedScene(
+        unit: LengthUnit.mm,
+        scale: '1:4',
+        scaleFactor: 0.25,
+        objects: {'line': line},
+        parameters: const {},
+        values: const {},
+        bbox: const BoundingBox(x: 0, y: 0, width: 100, height: 40),
+        views: {
+          'detail': ResolvedView(
+            id: 'detail',
+            target: 'line',
+            scale: '2:1',
+            scaleFactor: 2,
+            objects: {'line': line},
+            bbox: const BoundingBox(x: 0, y: 0, width: 200, height: 80),
+          ),
+        },
+      );
+
+      Future<int> strokePixels(
+        RenderMode mode,
+        double zoom, {
+        bool view = false,
+      }) async {
+        final request = RenderRequest(
+          mode: mode,
+          preview: PreviewConfig(
+            mode: mode,
+            target: view
+                ? const RenderTarget.view('detail')
+                : const RenderTarget.scene(),
+            screenSpace: const ScreenSpaceConfig(strokeWidth: 2),
+            lineworkColor: '#000000',
+          ),
+        );
+        final recorder = PictureRecorder();
+        final canvas = Canvas(recorder)..scale(zoom);
+        CanvasPainter(
+          scene: scene,
+          zoomScale: zoom,
+          request: request,
+        ).paint(canvas, const Size(500, 200));
+        final picture = recorder.endRecording();
+        final image = await picture.toImage(100, 200);
+        final bytes = (await image.toByteData(
+          format: ImageByteFormat.rawRgba,
+        ))!;
+        var count = 0;
+        for (var y = 0; y < 200; y++) {
+          final index = (y * 100 + 10) * 4;
+          if (bytes.getUint8(index) < 128 && bytes.getUint8(index + 3) > 128) {
+            count++;
+          }
+        }
+        image.dispose();
+        picture.dispose();
+        return count;
+      }
+
+      expect(CanvasPainter.modelBounds(scene).width, 25);
+      expect(await strokePixels(RenderMode.renderedView, 1), 2);
+      expect(await strokePixels(RenderMode.renderedView, 2), 4);
+      expect(await strokePixels(RenderMode.renderedView, 1, view: true), 2);
+      expect(await strokePixels(RenderMode.linework, 1), 2);
+      expect(await strokePixels(RenderMode.linework, 2), 2);
+      expect(await strokePixels(RenderMode.linework, 1, view: true), 2);
+    },
+  );
+
   test('mirror presentation matches geometry for every axis', () {
     final painter = CanvasPainter(scene: _baseScene());
     const origin = (x: 3.0, y: 4.0);

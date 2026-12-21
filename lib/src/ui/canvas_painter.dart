@@ -120,12 +120,52 @@ class CanvasPainter extends CustomPainter {
     return renderPolicy.roleAllowed(role, legacyHiddenRoles: hiddenRoles);
   }
 
+  static ResolvedView? modelView(
+    ResolvedScene scene, [
+    RenderRequest? request,
+  ]) {
+    final target = request?.preview?.target;
+    final id = target == null
+        ? scene.selectedViewId
+        : target.kind == RenderTargetKind.view
+        ? target.id
+        : null;
+    return id == null ? null : scene.views[id];
+  }
+
+  static double modelScale(ResolvedScene scene, [RenderRequest? request]) {
+    final scale = modelView(scene, request)?.scaleFactor ?? scene.scaleFactor;
+    return scale.isFinite && scale > 0 ? scale : 1.0;
+  }
+
+  static BoundingBox modelBounds(
+    ResolvedScene scene, [
+    RenderRequest? request,
+  ]) {
+    final view = modelView(scene, request);
+    if (view != null) return view.bbox;
+    final scale = modelScale(scene, request);
+    final bounds = scene.bbox;
+    return BoundingBox(
+      x: bounds.x * scale,
+      y: bounds.y * scale,
+      width: bounds.width * scale,
+      height: bounds.height * scale,
+    );
+  }
+
   BoundingBox get _displayBounds {
     final sheet = sheetId != null ? scene.sheets[sheetId] : null;
     if (sheet != null) {
       return BoundingBox(x: 0, y: 0, width: sheet.width, height: sheet.height);
     }
-    return scene.bbox;
+    return modelBounds(scene, request);
+  }
+
+  void _applyModelPresentation(Canvas canvas) {
+    final bounds = _displayBounds;
+    canvas.translate(-bounds.x, -bounds.y);
+    canvas.scale(_activeSheetPresentationalScale);
   }
 
   @override
@@ -136,16 +176,18 @@ class CanvasPainter extends CustomPainter {
       return;
     }
 
+    _activeSheetPresentationalScale = modelScale(scene, request);
     final bounds = _displayBounds;
     canvas.save();
-    canvas.translate(-bounds.x, -bounds.y);
     if (_isRenderedView) {
       canvas.drawRect(
-        Rect.fromLTWH(bounds.x, bounds.y, bounds.width, bounds.height),
+        Rect.fromLTWH(0, 0, bounds.width, bounds.height),
         Paint()..color = Colors.white,
       );
     }
-    _paintObjectMap(canvas, scene.objects, scene.objects);
+    _applyModelPresentation(canvas);
+    final objects = modelView(scene, request)?.objects ?? scene.objects;
+    _paintObjectMap(canvas, objects, objects);
     canvas.restore();
 
     if (renderPolicy.mode != RenderMode.renderedView) {
@@ -177,9 +219,9 @@ class CanvasPainter extends CustomPainter {
     final selectionPaint = Paint()
       ..color = _canvasAccentColor
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.5 / math.max(zoomScale, 0.01);
+      ..strokeWidth = 1.5 / math.max(_effectivePresentationalZoom(), 0.01);
     canvas.save();
-    canvas.translate(-scene.bbox.x, -scene.bbox.y);
+    _applyModelPresentation(canvas);
     canvas.drawRect(
       Rect.fromLTWH(bounds.x, bounds.y, bounds.width, bounds.height),
       selectionPaint,
@@ -495,7 +537,7 @@ class CanvasPainter extends CustomPainter {
 
   void _paintViolations(Canvas canvas) {
     canvas.save();
-    canvas.translate(-scene.bbox.x, -scene.bbox.y);
+    _applyModelPresentation(canvas);
 
     final violationLinePaint = Paint()
       ..color = _diagnosticColor
@@ -544,7 +586,8 @@ class CanvasPainter extends CustomPainter {
 
   void _paintOverlay(Canvas canvas, Size size) {
     canvas.save();
-    canvas.translate(-scene.bbox.x, -scene.bbox.y);
+    _applyModelPresentation(canvas);
+    final overlayZoom = _effectivePresentationalZoom();
 
     final Map<String, String> parentMap = {};
     for (final entry in scene.objects.entries) {
@@ -558,12 +601,12 @@ class CanvasPainter extends CustomPainter {
 
     final anchorPaint = Paint()
       ..color = _canvasAccentColor.withValues(alpha: 0.5)
-      ..strokeWidth = 1.5 / zoomScale
+      ..strokeWidth = 1.5 / overlayZoom
       ..style = PaintingStyle.stroke;
 
     final bboxPaint = Paint()
       ..color = _canvasAccentColor.withValues(alpha: 0.45)
-      ..strokeWidth = 0.6 / zoomScale
+      ..strokeWidth = 0.6 / overlayZoom
       ..style = PaintingStyle.stroke;
 
     for (final entry in scene.objects.entries) {
@@ -600,12 +643,12 @@ class CanvasPainter extends CustomPainter {
         for (final ap in anchors) {
           final wx = ap.x + worldOffset.x;
           final wy = ap.y + worldOffset.y;
-          final r = markerDiameter / 2 / zoomScale;
+          final r = markerDiameter / 2 / overlayZoom;
           canvas.drawLine(Offset(wx - r, wy), Offset(wx + r, wy), anchorPaint);
           canvas.drawLine(Offset(wx, wy - r), Offset(wx, wy + r), anchorPaint);
           canvas.drawCircle(
             Offset(wx, wy),
-            markerDiameter * 0.2 / zoomScale,
+            markerDiameter * 0.2 / overlayZoom,
             Paint()
               ..color = _canvasAccentColor
               ..style = PaintingStyle.fill,
@@ -633,7 +676,7 @@ class CanvasPainter extends CustomPainter {
         text: id,
         style: TextStyle(
           fontFamily: 'Courier',
-          fontSize: 7 / zoomScale,
+          fontSize: 7 / _effectivePresentationalZoom(),
           fontWeight: FontWeight.bold,
           color: _canvasAccentColor,
         ),
@@ -646,24 +689,27 @@ class CanvasPainter extends CustomPainter {
       ..style = PaintingStyle.fill;
 
     final padding = EdgeInsets.symmetric(
-      horizontal: 3 / zoomScale,
-      vertical: 1.5 / zoomScale,
+      horizontal: 3 / _effectivePresentationalZoom(),
+      vertical: 1.5 / _effectivePresentationalZoom(),
     );
     final rect = Rect.fromLTWH(
       x - tp.width / 2 - padding.left,
-      y - tp.height - (8 / zoomScale) - padding.top,
+      y - tp.height - (8 / _effectivePresentationalZoom()) - padding.top,
       tp.width + padding.horizontal,
       tp.height + padding.vertical,
     );
     canvas.drawRRect(
-      RRect.fromRectAndRadius(rect, Radius.circular(2 / zoomScale)),
+      RRect.fromRectAndRadius(
+        rect,
+        Radius.circular(2 / _effectivePresentationalZoom()),
+      ),
       bgPaint,
     );
     tp.paint(
       canvas,
       Offset(
         x - tp.width / 2,
-        y - tp.height - (8 / zoomScale) + padding.top / 2,
+        y - tp.height - (8 / _effectivePresentationalZoom()) + padding.top / 2,
       ),
     );
   }
@@ -787,9 +833,9 @@ class CanvasPainter extends CustomPainter {
   void drawPoint(Canvas canvas, ResolvedPoint pt, Paint paint) {
     final x = pt.x;
     final y = pt.y;
-    final pointScale = sheetId != null
-        ? _effectivePresentationalZoom()
-        : zoomScale;
+    final pointScale = request != null && _isRenderedView
+        ? _activeSheetPresentationalScale
+        : _effectivePresentationalZoom();
     final explicitSize = pt.meta.extra.containsKey('pointSize')
         ? RenderTypography.parseScalar(pt.meta.extra['pointSize'], 0)
         : null;
@@ -1160,7 +1206,7 @@ class CanvasPainter extends CustomPainter {
   }
 
   void drawText(Canvas canvas, ResolvedText textObj, Color textColor) {
-    final textScale = sheetId != null ? _effectivePresentationalZoom() : 1.0;
+    final textScale = _activeSheetPresentationalScale;
     final fontSize = RenderTypography.textFontSize(textObj.meta) / textScale;
     final fontFamily = RenderTypography.fontFamily(textObj.meta);
     final lineHeight = RenderTypography.parseScalar(
@@ -1206,7 +1252,12 @@ class CanvasPainter extends CustomPainter {
 
   void drawDimension(Canvas canvas, ResolvedDimension dim, Color color) {
     final scaleRef = RenderTypography.sceneScaleRef(scene);
-    final effectiveZoom = _effectivePresentationalZoom();
+    final effectiveZoom = _presentationTextScale();
+    final dimensionStrokeWidth = request == null
+        ? 1.0 / effectiveZoom
+        : _isRenderedView
+        ? getPaintForMeta(dim.meta, isFill: false).strokeWidth
+        : renderPolicy.screenSpace.helperStrokeWidth / effectiveZoom;
     final arrowLength =
         RenderTypography.arrowSize(dim.meta, scene) / effectiveZoom;
     final fontSize =
@@ -1235,7 +1286,7 @@ class CanvasPainter extends CustomPainter {
 
         final dimPaint = Paint()
           ..color = color
-          ..strokeWidth = 1.0 / effectiveZoom
+          ..strokeWidth = dimensionStrokeWidth
           ..style = PaintingStyle.stroke;
 
         canvas.drawLine(
@@ -1321,7 +1372,7 @@ class CanvasPainter extends CustomPainter {
         if (layout == null) return;
         final basePaint = Paint()
           ..color = color
-          ..strokeWidth = 1.0 / effectiveZoom
+          ..strokeWidth = dimensionStrokeWidth
           ..style = PaintingStyle.stroke;
 
         canvas.drawLine(
@@ -1372,7 +1423,7 @@ class CanvasPainter extends CustomPainter {
           false,
           Paint()
             ..color = color
-            ..strokeWidth = 1.0 / effectiveZoom
+            ..strokeWidth = dimensionStrokeWidth
             ..style = PaintingStyle.stroke,
         );
 
@@ -1394,6 +1445,12 @@ class CanvasPainter extends CustomPainter {
 
   double _effectivePresentationalZoom() {
     return zoomScale * _activeSheetPresentationalScale;
+  }
+
+  double _presentationTextScale() {
+    return request != null && _isRenderedView
+        ? _activeSheetPresentationalScale
+        : _effectivePresentationalZoom();
   }
 
   void _drawDimensionText(
@@ -1423,7 +1480,7 @@ class CanvasPainter extends CustomPainter {
         ? Offset(at.dx - tp.width / 2, at.dy - tp.height / 2)
         : at;
     if (background) {
-      final effectiveZoom = _effectivePresentationalZoom();
+      final effectiveZoom = _presentationTextScale();
       canvas.drawRect(
         Rect.fromLTWH(
           origin.dx - 4.0 / effectiveZoom,
@@ -1442,7 +1499,7 @@ class CanvasPainter extends CustomPainter {
   void drawAnnotation(Canvas canvas, ResolvedAnnotation ann, Color color) {
     if (ann.leader != null) {
       final leader = ann.leader!;
-      final effectiveZoom = _effectivePresentationalZoom();
+      final effectiveZoom = _presentationTextScale();
       final fontSize =
           RenderTypography.annotationFontSize(ann.meta, scene) / effectiveZoom;
       final fontFamily = RenderTypography.fontFamily(ann.meta);
@@ -1523,7 +1580,7 @@ class CanvasPainter extends CustomPainter {
       if (targetObj == null) return;
       final fontSize =
           RenderTypography.annotationFontSize(ann.meta, scene) /
-          _effectivePresentationalZoom();
+          _presentationTextScale();
       final fontFamily = RenderTypography.fontFamily(ann.meta);
       final textColor = RenderTypography.textColor(
         ann.meta,
@@ -1607,7 +1664,7 @@ class CanvasPainter extends CustomPainter {
   List<double> getDashPatternForMeta(Meta meta) {
     return RenderStyle.dashPatternForMeta(
       renderPolicy.resolveMeta(meta, scene),
-      zoomScale: zoomScale,
+      zoomScale: _presentationTextScale(),
     );
   }
 
@@ -1616,7 +1673,7 @@ class CanvasPainter extends CustomPainter {
     return RenderStyle.paintForMeta(
       resolvedMeta,
       isFill: isFill,
-      zoomScale: zoomScale,
+      zoomScale: _presentationTextScale(),
       finalOutputPalette:
           request != null && renderPolicy.mode == RenderMode.renderedView,
       fallbackRoleColor: _themeRoleColor(
