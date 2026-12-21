@@ -854,7 +854,7 @@ class CanvasPainter extends CustomPainter {
           Offset(x, y),
           markerSize,
           Paint()
-            ..color = paint.color
+            ..color = pt.meta.fill != null ? fillPaint.color : paint.color
             ..style = PaintingStyle.fill,
         );
         return;

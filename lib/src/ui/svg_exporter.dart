@@ -692,7 +692,7 @@ class SvgExporter {
       final sc =
           RenderStyle.parseColor(meta.stroke ?? '') ??
           RenderStyle.defaultFinalOutputRoleColor(meta.role);
-      final sh = RenderStyle.colorToHex(sc);
+      final sh = RenderStyle.colorToHex(sc, includeAlpha: true);
       final resolvedWidth = RenderStyle.resolvedStrokeWidth(meta);
       final formattedWidth = _formatSvgNumber(resolvedWidth);
       final sw = meta.extra['renderedStrokeWidthMm'] == true
@@ -709,7 +709,7 @@ class SvgExporter {
       if (isFill && meta.fill != null) {
         final fc = RenderStyle.parseColor(meta.fill!) ?? Colors.transparent;
         if (fc != Colors.transparent) {
-          final fh = RenderStyle.colorToHex(fc);
+          final fh = RenderStyle.colorToHex(fc, includeAlpha: true);
           return 'fill="$fh" stroke="$sh" stroke-width="$sw"$ds$ve';
         }
       }
@@ -861,8 +861,11 @@ class SvgExporter {
           );
           final pointShape = _pointShape(meta);
           final pointColor = RenderStyle.colorToHex(
-            RenderStyle.parseColor(meta.stroke ?? '') ??
+            RenderStyle.parseColor(
+                  (pointShape == 'dot' ? meta.fill : meta.stroke) ?? '',
+                ) ??
                 RenderStyle.defaultFinalOutputRoleColor(meta.role),
+            includeAlpha: true,
           );
           final dotStyle = 'fill="$pointColor" stroke="none"';
           final fillShape = const {
@@ -1009,7 +1012,7 @@ class SvgExporter {
       final sc =
           RenderStyle.parseColor(meta.stroke ?? '') ??
           RenderStyle.defaultFinalOutputRoleColor(meta.role);
-      final sh = RenderStyle.colorToHex(sc);
+      final sh = RenderStyle.colorToHex(sc, includeAlpha: true);
       final resolvedWidth = RenderStyle.resolvedStrokeWidth(meta);
       final formattedWidth = _formatSvgNumber(resolvedWidth);
       final sw = meta.extra['renderedStrokeWidthMm'] == true
@@ -1026,7 +1029,7 @@ class SvgExporter {
       if (isFill && meta.fill != null) {
         final fc = RenderStyle.parseColor(meta.fill!) ?? Colors.transparent;
         if (fc != Colors.transparent) {
-          final fh = RenderStyle.colorToHex(fc);
+          final fh = RenderStyle.colorToHex(fc, includeAlpha: true);
           return 'fill="$fh" stroke="$sh" stroke-width="$sw"$ds$ve';
         }
       }
@@ -1178,8 +1181,11 @@ class SvgExporter {
           );
           final pointShape = _pointShape(meta);
           final pointColor = RenderStyle.colorToHex(
-            RenderStyle.parseColor(meta.stroke ?? '') ??
+            RenderStyle.parseColor(
+                  (pointShape == 'dot' ? meta.fill : meta.stroke) ?? '',
+                ) ??
                 RenderStyle.defaultFinalOutputRoleColor(meta.role),
+            includeAlpha: true,
           );
           final dotStyle = 'fill="$pointColor" stroke="none"';
           final fillShape = const {

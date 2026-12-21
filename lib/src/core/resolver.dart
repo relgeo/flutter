@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import '../geometry/bezier_length.dart' as bez;
 import '../geometry/types.dart';
+import '../geometry/css_colors.dart';
 import '../geometry/transforms.dart';
 import '../geometry/utils.dart' as geom;
 import '../geometry/clipper_boolean.dart';
@@ -11,6 +12,7 @@ import 'evaluator.dart';
 import '../geometry/ellipse_length.dart';
 import 'graph.dart';
 import 'planar_resolver.dart';
+import 'path_join.dart' as join;
 import 'constraints.dart' as cst;
 import 'target_effects.dart';
 export 'units.dart' show SceneContractException;
@@ -2117,9 +2119,32 @@ ResolvedPoint resolvePoint(
   final bbox = BoundingBox(x: x, y: y, width: 0.0, height: 0.0);
   final plRes = applyObjectPlacementAndTransform(obj, bbox, ctx);
 
+  String visualValue(dynamic value) {
+    if (value is String &&
+        (RegExp(r'^#[\da-fA-F]+$').hasMatch(value) ||
+            (RegExp(r'^[a-zA-Z_][\w-]*$').hasMatch(value) &&
+                !ctx.scalars.containsKey(value)))) {
+      return value;
+    }
+    return ev.evaluate(value).toString();
+  }
+
+  final meta = Map<String, dynamic>.from(obj['meta'] ?? {});
+  if (obj.containsKey('pointShape')) {
+    meta['pointShape'] = visualValue(obj['pointShape']);
+  }
+  if (obj.containsKey('color')) {
+    final color = visualValue(obj['color']);
+    meta['color'] = color;
+    if (!meta.containsKey('stroke') && !meta.containsKey('fill')) {
+      meta[meta['pointShape'] == 'dot' ? 'fill' : 'stroke'] =
+          normalizeAuthoredPointColor(color);
+    }
+  }
+
   final resolved = ResolvedPoint(
     id: id,
-    meta: Meta.fromJson(Map<String, dynamic>.from(obj['meta'] ?? {})),
+    meta: Meta.fromJson(meta),
     x: x + plRes.dx,
     y: y + plRes.dy,
     transforms: plRes.transforms,
@@ -2486,7 +2511,35 @@ ResolvedArc resolveArc(
   double startAngle = 0.0, endAngle = 0.0;
   int sweep = 1, largeArc = 0;
 
-  if (obj.containsKey('center') &&
+  if (obj.containsKey('from') &&
+      obj.containsKey('through') &&
+      obj.containsKey('to')) {
+    final from = resolveAnchorValue(obj['from'], ctx) as Point2D;
+    final through = resolveAnchorValue(obj['through'], ctx) as Point2D;
+    final to = resolveAnchorValue(obj['to'], ctx) as Point2D;
+    final arc = _computeArcSegmentFrom3Points(from, through, to);
+    if (arc == null) {
+      throw SceneContractException(
+        'DEGENERATE_ARC',
+        'objects.$id',
+        'Arc requires three non-collinear points',
+        phase: 'resolve',
+      );
+    }
+    x1 = arc.x1;
+    y1 = arc.y1;
+    x2 = arc.x2;
+    y2 = arc.y2;
+    cx = arc.cx;
+    cy = arc.cy;
+    radius = arc.radius;
+    sweep = arc.sweep;
+    largeArc = arc.largeArc;
+    startAngle = math.atan2(y1 - cy, x1 - cx);
+    endAngle = math.atan2(y2 - cy, x2 - cx);
+    if (sweep == 1 && endAngle < startAngle) endAngle += 2 * math.pi;
+    if (sweep == 0 && endAngle > startAngle) endAngle -= 2 * math.pi;
+  } else if (obj.containsKey('center') &&
       obj.containsKey('radius') &&
       obj.containsKey('startAngle') &&
       obj.containsKey('endAngle')) {
@@ -2505,7 +2558,7 @@ ResolvedArc resolveArc(
     largeArc = delta.abs() > math.pi ? 1 : 0;
   }
 
-  final resolved = ResolvedArc(
+  final local = ResolvedArc(
     id: id,
     meta: Meta.fromJson(Map<String, dynamic>.from(obj['meta'] ?? {})),
     x1: x1,
@@ -2519,6 +2572,24 @@ ResolvedArc resolveArc(
     endAngle: endAngle,
     sweep: sweep,
     largeArc: largeArc,
+  );
+  final bbox = geom.calculateBoundingBox({id: local});
+  final placement = applyObjectPlacementAndTransform(obj, bbox, ctx);
+  final resolved = ResolvedArc(
+    id: id,
+    meta: local.meta,
+    x1: x1 + placement.dx,
+    y1: y1 + placement.dy,
+    x2: x2 + placement.dx,
+    y2: y2 + placement.dy,
+    cx: cx + placement.dx,
+    cy: cy + placement.dy,
+    radius: radius,
+    startAngle: startAngle,
+    endAngle: endAngle,
+    sweep: sweep,
+    largeArc: largeArc,
+    transforms: placement.transforms,
   );
   final anchors = resolveCustomAnchors(obj, resolved, ctx);
   if (anchors != null) resolved.anchors.addAll(anchors);
@@ -2535,7 +2606,7 @@ ResolvedQuadratic resolveQuadratic(
   final cp = resolveAnchorValue(obj['cp'], ctx) as Point2D;
   final p2 = resolveAnchorValue(obj['to'], ctx) as Point2D;
 
-  final resolved = ResolvedQuadratic(
+  final local = ResolvedQuadratic(
     id: id,
     meta: Meta.fromJson(Map<String, dynamic>.from(obj['meta'] ?? {})),
     x1: p1.x,
@@ -2544,6 +2615,22 @@ ResolvedQuadratic resolveQuadratic(
     cpy: cp.y,
     x2: p2.x,
     y2: p2.y,
+  );
+  final placement = applyObjectPlacementAndTransform(
+    obj,
+    geom.calculateBoundingBox({id: local}),
+    ctx,
+  );
+  final resolved = ResolvedQuadratic(
+    id: id,
+    meta: local.meta,
+    x1: p1.x + placement.dx,
+    y1: p1.y + placement.dy,
+    cpx: cp.x + placement.dx,
+    cpy: cp.y + placement.dy,
+    x2: p2.x + placement.dx,
+    y2: p2.y + placement.dy,
+    transforms: placement.transforms,
   );
   final anchors = resolveCustomAnchors(obj, resolved, ctx);
   if (anchors != null) resolved.anchors.addAll(anchors);
@@ -2561,7 +2648,7 @@ ResolvedCubic resolveCubic(
   final cp2 = resolveAnchorValue(obj['cp2'], ctx) as Point2D;
   final p2 = resolveAnchorValue(obj['to'], ctx) as Point2D;
 
-  final resolved = ResolvedCubic(
+  final local = ResolvedCubic(
     id: id,
     meta: Meta.fromJson(Map<String, dynamic>.from(obj['meta'] ?? {})),
     x1: p1.x,
@@ -2572,6 +2659,24 @@ ResolvedCubic resolveCubic(
     cp2y: cp2.y,
     x2: p2.x,
     y2: p2.y,
+  );
+  final placement = applyObjectPlacementAndTransform(
+    obj,
+    geom.calculateBoundingBox({id: local}),
+    ctx,
+  );
+  final resolved = ResolvedCubic(
+    id: id,
+    meta: local.meta,
+    x1: p1.x + placement.dx,
+    y1: p1.y + placement.dy,
+    cp1x: cp1.x + placement.dx,
+    cp1y: cp1.y + placement.dy,
+    cp2x: cp2.x + placement.dx,
+    cp2y: cp2.y + placement.dy,
+    x2: p2.x + placement.dx,
+    y2: p2.y + placement.dy,
+    transforms: placement.transforms,
   );
   final anchors = resolveCustomAnchors(obj, resolved, ctx);
   if (anchors != null) resolved.anchors.addAll(anchors);
@@ -2870,8 +2975,8 @@ ArcSegment? _computeArcSegmentFrom3Points(Point2D p1, Point2D mid, Point2D p2) {
   double a2 = math.atan2(cy - uy, cx - ux);
   final sweep = _isAngleBetween(a1, a2, throughAngle) ? 1 : 0;
   double deltaAngle = a2 - a1;
-  if (sweep == 1 && deltaAngle > 0) deltaAngle -= 2 * math.pi;
-  if (sweep == 0 && deltaAngle < 0) deltaAngle += 2 * math.pi;
+  if (sweep == 1 && deltaAngle < 0) deltaAngle += 2 * math.pi;
+  if (sweep == 0 && deltaAngle > 0) deltaAngle -= 2 * math.pi;
   final largeArc = deltaAngle.abs() > math.pi ? 1 : 0;
 
   return ArcSegment(
@@ -2927,6 +3032,43 @@ ResolvedPath resolvePath(
   }
 
   List<PathResolvedSegment> segments = [];
+  if (obj.containsKey('closeWith') && !obj.containsKey('join')) {
+    throw SceneContractException(
+      'INVALID_CLOSE_WITH',
+      'objects.$id.closeWith',
+      'closeWith is only available for joined paths',
+    );
+  }
+  if (obj.containsKey('join')) {
+    if (const ['points', 'segments', 'offset'].any(obj.containsKey)) {
+      throw SceneContractException(
+        'OVER_CONSTRAINED',
+        'objects.$id',
+        'Path cannot combine points, segments, join, and offset modes',
+      );
+    }
+    final refs = obj['join'];
+    if (refs is! List || refs.isEmpty) {
+      throw SceneContractException(
+        'MISSING_REQUIRED_FIELD',
+        'objects.$id.join',
+        'Join requires at least one target',
+      );
+    }
+    segments = join.resolveJoin(
+      id,
+      refs,
+      ctx.objects,
+      closed,
+      obj['closeWith'],
+    );
+    if (segments.isNotEmpty) {
+      points = [
+        join.segmentStart(segments.first),
+        ...segments.map(join.segmentEnd),
+      ];
+    }
+  }
   if (obj.containsKey('segments')) {
     final List<dynamic> rawSegs = obj['segments'] as List;
     segments = parsePathSegments(

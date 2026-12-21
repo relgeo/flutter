@@ -7,6 +7,7 @@ import '../geometry/planar_offset_sweep.dart';
 import 'resolver.dart';
 import 'evaluator.dart';
 import 'units.dart';
+import 'path_join.dart' as join;
 
 Never _fail(
   String id,
@@ -614,7 +615,28 @@ ResolvedObject resolvePlanarSourceOperation(
   final evaluator = Evaluator(createEvalContext(ctx));
   final meta = Meta.fromJson(Map<String, dynamic>.from(obj['meta'] ?? {}));
   ResolvedObject resolved;
-  if (type == 'reverse') {
+  if (type == 'reverse' && join.isJoinableSource(targetId, ctx.objects)) {
+    final segments = join.reverseJoinSegments(
+      join.joinableSegments(targetId, ctx.objects, {}),
+    );
+    final closed = join.joinSourceClosed(targetId, ctx.objects);
+    resolved = ResolvedPath(
+      id: id,
+      meta: meta,
+      segments: segments,
+      closed: closed,
+      holes: [
+        for (final hole in join.joinSourceHoles(targetId, ctx.objects))
+          ResolvedHole(join.reverseJoinSegments(hole.segments)),
+      ],
+      points: segments.isEmpty
+          ? []
+          : [
+              join.segmentStart(segments.first),
+              ...segments.map(join.segmentEnd),
+            ],
+    );
+  } else if (type == 'reverse') {
     final contours = _source(
       target,
       ctx,

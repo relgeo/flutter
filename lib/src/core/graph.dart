@@ -322,6 +322,15 @@ List<String> getObjectDependencies(
   } else if (type == 'point') {
     addRef(obj['at']);
     addRef(obj['from']);
+    for (final value in [obj['pointShape'], obj['color']]) {
+      if (value is String && RegExp(r'^[a-zA-Z_][\w-]*$').hasMatch(value) &&
+          !['parameters', 'constants', 'derived'].any(
+            (scope) => doc?[scope] is Map && (doc![scope] as Map).containsKey(value),
+          )) {
+        continue;
+      }
+      addRef(value);
+    }
     collectFromOn(obj['on'] as Map?, addRef);
     final move = obj['move'];
     if (move is Map) {
@@ -396,6 +405,12 @@ List<String> getObjectDependencies(
     }
     addDeepDeps(obj['holes'], addRef);
     if (type == 'path') {
+      final join = obj['join'];
+      if (join is List) {
+        for (final ref in join) {
+          addRef(ref);
+        }
+      }
       final segments = obj['segments'];
       if (segments is List) {
         for (final seg in segments) {
