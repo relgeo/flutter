@@ -688,7 +688,7 @@ class _CADWorkbenchPageState extends State<CADWorkbenchPage> {
       final sheet = _scene!.sheets[_selectedSheetId]!;
       return BoundingBox(x: 0, y: 0, width: sheet.width, height: sheet.height);
     }
-    return _scene!.bbox;
+    return CanvasPainter.modelBounds(_scene!);
   }
 
   // Default starter DSL
@@ -1134,9 +1134,12 @@ objects:
     final scenePosition = _viewportController.transformationController.toScene(
       localPosition,
     );
+    final scale = _selectedSheetId == null
+        ? CanvasPainter.modelScale(scene)
+        : 1.0;
     final objectId = _selectionController.hitTest(scene, (
-      x: scenePosition.dx + bounds.x,
-      y: scenePosition.dy + bounds.y,
+      x: (scenePosition.dx + bounds.x) / scale,
+      y: (scenePosition.dy + bounds.y) / scale,
     ), hiddenRoles: _overlayController.hiddenRoles);
     _selectionController.select(objectId);
   }

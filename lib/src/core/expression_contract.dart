@@ -189,23 +189,8 @@ TypedValue? evaluateBuiltin(String name, List<TypedValue> args) {
   )) {
     return _fail('$name() requires finite numeric arguments');
   }
-  final typed = {
-    'min',
-    'max',
-    'abs',
-    'clamp',
-    'round',
-    'floor',
-    'ceil',
-  }.contains(name);
-  if (typed && args.any((a) => a.type != args[0].type)) {
-    return _fail('$name() requires compatible types');
-  }
-  if (!typed && args.any((a) => a.type != 'number')) {
-    return _fail('$name() requires numbers');
-  }
   final v = args.map((a) => (a.value as num).toDouble()).toList();
-  final type = typed ? args[0].type : 'number';
+  const type = 'number';
   switch (name) {
     case 'min':
       return number(v.reduce(math.min), type);

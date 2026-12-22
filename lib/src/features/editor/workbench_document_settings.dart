@@ -15,6 +15,7 @@ class WorkbenchParameterSpec {
     this.min,
     this.max,
     this.step,
+    this.inputUnit,
   });
 
   final String id;
@@ -25,6 +26,22 @@ class WorkbenchParameterSpec {
   final double? min;
   final double? max;
   final double? step;
+
+  /// The unit used by the editor for length input, independent of resolution.
+  final LengthUnit? inputUnit;
+
+  String inputUnitName(String sceneUnit) {
+    final unit = inputUnit;
+    if (unit == null) return sceneUnit == 'ip' ? 'in' : sceneUnit;
+    return unit == LengthUnit.ip ? 'in' : unit.name;
+  }
+
+  double inputValue(double sceneValue, String sceneUnit) {
+    final unit = inputUnit;
+    if (unit == null) return sceneValue;
+    final source = sceneUnit == 'ip' ? 'in' : sceneUnit;
+    return (normalizeUnit('$sceneValue$source', unit) as num).toDouble();
+  }
 
   String get displayLabel => label == null || label!.isEmpty ? id : label!;
 
@@ -83,10 +100,11 @@ class WorkbenchDocumentSettings {
     var targetUnit = currentTargetUnit;
     final scene = document['scene'];
     if (scene is Map && scene['unit'] != null) {
-      targetUnit = LengthUnit.values.firstWhere(
-        (unit) => unit.name == scene['unit'].toString(),
-        orElse: () => LengthUnit.mm,
-      );
+      try {
+        targetUnit = parseLengthUnit(scene['unit'].toString());
+      } on ArgumentError {
+        targetUnit = LengthUnit.mm;
+      }
     }
 
     final paramValues = <String, double>{};
@@ -113,18 +131,28 @@ class WorkbenchDocumentSettings {
               : null;
         }
 
+        final declaredType = value is Map ? value['type']?.toString() : null;
+        final suffix = rawDefault is String
+            ? RegExp(
+                r'^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?(px|mm|cm|m|in)$',
+              ).firstMatch(rawDefault.trim())?.group(1)
+            : null;
+        final inputUnit =
+            declaredType == 'length' || (declaredType == null && suffix != null)
+            ? (suffix == null ? targetUnit : parseLengthUnit(suffix))
+            : null;
+
         paramValues[id] = normalizedDefault.toDouble();
         parameterSpecs[id] = WorkbenchParameterSpec(
           id: id,
-          type: value is Map && value['type'] != null
-              ? value['type'].toString()
-              : 'number',
+          type: declaredType ?? (inputUnit == null ? 'number' : 'length'),
           label: value is Map ? value['label']?.toString() : null,
           category: value is Map ? value['category']?.toString() : null,
           description: value is Map ? value['description']?.toString() : null,
           min: numericField('min'),
           max: numericField('max'),
           step: numericField('step'),
+          inputUnit: inputUnit,
         );
       }
 
@@ -157,9 +185,10 @@ class WorkbenchDocumentSettings {
     final overrides = <String, dynamic>{...paramOverrides};
     for (final entry in profiles[profileName]!.entries) {
       if (paramValues.containsKey(entry.key)) {
-        overrides[entry.key] = entry.value is num
-            ? (entry.value as num).toDouble()
-            : entry.value;
+        final normalized = normalizeUnit(entry.value, targetUnit);
+        if (normalized is num && normalized.isFinite) {
+          overrides[entry.key] = normalized.toDouble();
+        }
       }
     }
     return overrides;

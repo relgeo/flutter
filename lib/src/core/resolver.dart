@@ -1,17 +1,21 @@
 import 'dart:math' as math;
 import '../geometry/bezier_length.dart' as bez;
 import '../geometry/types.dart';
+import '../geometry/css_colors.dart';
 import '../geometry/transforms.dart';
 import '../geometry/utils.dart' as geom;
 import '../geometry/clipper_boolean.dart';
 import '../geometry/path_modifiers.dart' as pm;
 import 'units.dart';
+import 'parameter_values.dart';
 import 'evaluator.dart';
 import '../geometry/ellipse_length.dart';
 import 'graph.dart';
 import 'planar_resolver.dart';
+import 'path_join.dart' as join;
 import 'constraints.dart' as cst;
 import 'target_effects.dart';
+export 'units.dart' show SceneContractException;
 
 /// Compiler Geometri dan Resolusi Scene RelGeo.
 ///
@@ -45,21 +49,23 @@ class TextMetricsProvider {
   }
 }
 
-class SceneContractException implements Exception {
-  final String code;
-  final String path;
-  final String message;
-  final String phase;
-
-  const SceneContractException(
-    this.code,
-    this.path,
-    this.message, {
-    this.phase = 'validate',
-  });
-
-  @override
-  String toString() => '$code at $path: $message';
+/// Attach a stable diagnostic to expression failures at the scene boundary.
+Never _expressionFailure(Object error, String path) {
+  if (error is SceneContractException || error is CircularDependencyException) {
+    throw error;
+  }
+  final message = error.toString().replaceFirst('Exception: ', '');
+  final prefix = RegExp(r'^([A-Z][A-Z0-9_]*):').firstMatch(message)?.group(1);
+  final code =
+      prefix ??
+      (message.contains('Unknown identifier')
+          ? 'UNKNOWN_IDENTIFIER'
+          : message.contains('Division by zero')
+          ? 'DIVISION_BY_ZERO'
+          : message.contains('only allowed on numbers')
+          ? 'TYPE_MISMATCH'
+          : 'INVALID_EXPRESSION');
+  throw SceneContractException(code, path, message, phase: 'resolve');
 }
 
 double _parseTypographicScalar(dynamic raw, double defaultValue) {
@@ -1482,7 +1488,7 @@ double _booleanCurveTolerance(ResolveContext ctx) {
   // output unit must not change the Boolean result.
   final scene = ctx.doc['scene'];
   final unit = scene is Map && scene['unit'] != null
-      ? LengthUnit.values.byName(scene['unit'].toString())
+      ? parseLengthUnit(scene['unit'].toString())
       : ctx.targetUnit;
   return convertFromPx(convertToPx('0.01mm'), unit);
 }
@@ -2113,9 +2119,32 @@ ResolvedPoint resolvePoint(
   final bbox = BoundingBox(x: x, y: y, width: 0.0, height: 0.0);
   final plRes = applyObjectPlacementAndTransform(obj, bbox, ctx);
 
+  String visualValue(dynamic value) {
+    if (value is String &&
+        (RegExp(r'^#[\da-fA-F]+$').hasMatch(value) ||
+            (RegExp(r'^[a-zA-Z_][\w-]*$').hasMatch(value) &&
+                !ctx.scalars.containsKey(value)))) {
+      return value;
+    }
+    return ev.evaluate(value).toString();
+  }
+
+  final meta = Map<String, dynamic>.from(obj['meta'] ?? {});
+  if (obj.containsKey('pointShape')) {
+    meta['pointShape'] = visualValue(obj['pointShape']);
+  }
+  if (obj.containsKey('color')) {
+    final color = visualValue(obj['color']);
+    meta['color'] = color;
+    if (!meta.containsKey('stroke') && !meta.containsKey('fill')) {
+      meta[meta['pointShape'] == 'dot' ? 'fill' : 'stroke'] =
+          normalizeAuthoredPointColor(color);
+    }
+  }
+
   final resolved = ResolvedPoint(
     id: id,
-    meta: Meta.fromJson(Map<String, dynamic>.from(obj['meta'] ?? {})),
+    meta: Meta.fromJson(meta),
     x: x + plRes.dx,
     y: y + plRes.dy,
     transforms: plRes.transforms,
@@ -2482,7 +2511,35 @@ ResolvedArc resolveArc(
   double startAngle = 0.0, endAngle = 0.0;
   int sweep = 1, largeArc = 0;
 
-  if (obj.containsKey('center') &&
+  if (obj.containsKey('from') &&
+      obj.containsKey('through') &&
+      obj.containsKey('to')) {
+    final from = resolveAnchorValue(obj['from'], ctx) as Point2D;
+    final through = resolveAnchorValue(obj['through'], ctx) as Point2D;
+    final to = resolveAnchorValue(obj['to'], ctx) as Point2D;
+    final arc = _computeArcSegmentFrom3Points(from, through, to);
+    if (arc == null) {
+      throw SceneContractException(
+        'DEGENERATE_ARC',
+        'objects.$id',
+        'Arc requires three non-collinear points',
+        phase: 'resolve',
+      );
+    }
+    x1 = arc.x1;
+    y1 = arc.y1;
+    x2 = arc.x2;
+    y2 = arc.y2;
+    cx = arc.cx;
+    cy = arc.cy;
+    radius = arc.radius;
+    sweep = arc.sweep;
+    largeArc = arc.largeArc;
+    startAngle = math.atan2(y1 - cy, x1 - cx);
+    endAngle = math.atan2(y2 - cy, x2 - cx);
+    if (sweep == 1 && endAngle < startAngle) endAngle += 2 * math.pi;
+    if (sweep == 0 && endAngle > startAngle) endAngle -= 2 * math.pi;
+  } else if (obj.containsKey('center') &&
       obj.containsKey('radius') &&
       obj.containsKey('startAngle') &&
       obj.containsKey('endAngle')) {
@@ -2501,7 +2558,7 @@ ResolvedArc resolveArc(
     largeArc = delta.abs() > math.pi ? 1 : 0;
   }
 
-  final resolved = ResolvedArc(
+  final local = ResolvedArc(
     id: id,
     meta: Meta.fromJson(Map<String, dynamic>.from(obj['meta'] ?? {})),
     x1: x1,
@@ -2515,6 +2572,24 @@ ResolvedArc resolveArc(
     endAngle: endAngle,
     sweep: sweep,
     largeArc: largeArc,
+  );
+  final bbox = geom.calculateBoundingBox({id: local});
+  final placement = applyObjectPlacementAndTransform(obj, bbox, ctx);
+  final resolved = ResolvedArc(
+    id: id,
+    meta: local.meta,
+    x1: x1 + placement.dx,
+    y1: y1 + placement.dy,
+    x2: x2 + placement.dx,
+    y2: y2 + placement.dy,
+    cx: cx + placement.dx,
+    cy: cy + placement.dy,
+    radius: radius,
+    startAngle: startAngle,
+    endAngle: endAngle,
+    sweep: sweep,
+    largeArc: largeArc,
+    transforms: placement.transforms,
   );
   final anchors = resolveCustomAnchors(obj, resolved, ctx);
   if (anchors != null) resolved.anchors.addAll(anchors);
@@ -2531,7 +2606,7 @@ ResolvedQuadratic resolveQuadratic(
   final cp = resolveAnchorValue(obj['cp'], ctx) as Point2D;
   final p2 = resolveAnchorValue(obj['to'], ctx) as Point2D;
 
-  final resolved = ResolvedQuadratic(
+  final local = ResolvedQuadratic(
     id: id,
     meta: Meta.fromJson(Map<String, dynamic>.from(obj['meta'] ?? {})),
     x1: p1.x,
@@ -2540,6 +2615,22 @@ ResolvedQuadratic resolveQuadratic(
     cpy: cp.y,
     x2: p2.x,
     y2: p2.y,
+  );
+  final placement = applyObjectPlacementAndTransform(
+    obj,
+    geom.calculateBoundingBox({id: local}),
+    ctx,
+  );
+  final resolved = ResolvedQuadratic(
+    id: id,
+    meta: local.meta,
+    x1: p1.x + placement.dx,
+    y1: p1.y + placement.dy,
+    cpx: cp.x + placement.dx,
+    cpy: cp.y + placement.dy,
+    x2: p2.x + placement.dx,
+    y2: p2.y + placement.dy,
+    transforms: placement.transforms,
   );
   final anchors = resolveCustomAnchors(obj, resolved, ctx);
   if (anchors != null) resolved.anchors.addAll(anchors);
@@ -2557,7 +2648,7 @@ ResolvedCubic resolveCubic(
   final cp2 = resolveAnchorValue(obj['cp2'], ctx) as Point2D;
   final p2 = resolveAnchorValue(obj['to'], ctx) as Point2D;
 
-  final resolved = ResolvedCubic(
+  final local = ResolvedCubic(
     id: id,
     meta: Meta.fromJson(Map<String, dynamic>.from(obj['meta'] ?? {})),
     x1: p1.x,
@@ -2568,6 +2659,24 @@ ResolvedCubic resolveCubic(
     cp2y: cp2.y,
     x2: p2.x,
     y2: p2.y,
+  );
+  final placement = applyObjectPlacementAndTransform(
+    obj,
+    geom.calculateBoundingBox({id: local}),
+    ctx,
+  );
+  final resolved = ResolvedCubic(
+    id: id,
+    meta: local.meta,
+    x1: p1.x + placement.dx,
+    y1: p1.y + placement.dy,
+    cp1x: cp1.x + placement.dx,
+    cp1y: cp1.y + placement.dy,
+    cp2x: cp2.x + placement.dx,
+    cp2y: cp2.y + placement.dy,
+    x2: p2.x + placement.dx,
+    y2: p2.y + placement.dy,
+    transforms: placement.transforms,
   );
   final anchors = resolveCustomAnchors(obj, resolved, ctx);
   if (anchors != null) resolved.anchors.addAll(anchors);
@@ -2866,8 +2975,8 @@ ArcSegment? _computeArcSegmentFrom3Points(Point2D p1, Point2D mid, Point2D p2) {
   double a2 = math.atan2(cy - uy, cx - ux);
   final sweep = _isAngleBetween(a1, a2, throughAngle) ? 1 : 0;
   double deltaAngle = a2 - a1;
-  if (sweep == 1 && deltaAngle > 0) deltaAngle -= 2 * math.pi;
-  if (sweep == 0 && deltaAngle < 0) deltaAngle += 2 * math.pi;
+  if (sweep == 1 && deltaAngle < 0) deltaAngle += 2 * math.pi;
+  if (sweep == 0 && deltaAngle > 0) deltaAngle -= 2 * math.pi;
   final largeArc = deltaAngle.abs() > math.pi ? 1 : 0;
 
   return ArcSegment(
@@ -2923,6 +3032,43 @@ ResolvedPath resolvePath(
   }
 
   List<PathResolvedSegment> segments = [];
+  if (obj.containsKey('closeWith') && !obj.containsKey('join')) {
+    throw SceneContractException(
+      'INVALID_CLOSE_WITH',
+      'objects.$id.closeWith',
+      'closeWith is only available for joined paths',
+    );
+  }
+  if (obj.containsKey('join')) {
+    if (const ['points', 'segments', 'offset'].any(obj.containsKey)) {
+      throw SceneContractException(
+        'OVER_CONSTRAINED',
+        'objects.$id',
+        'Path cannot combine points, segments, join, and offset modes',
+      );
+    }
+    final refs = obj['join'];
+    if (refs is! List || refs.isEmpty) {
+      throw SceneContractException(
+        'MISSING_REQUIRED_FIELD',
+        'objects.$id.join',
+        'Join requires at least one target',
+      );
+    }
+    segments = join.resolveJoin(
+      id,
+      refs,
+      ctx.objects,
+      closed,
+      obj['closeWith'],
+    );
+    if (segments.isNotEmpty) {
+      points = [
+        join.segmentStart(segments.first),
+        ...segments.map(join.segmentEnd),
+      ];
+    }
+  }
   if (obj.containsKey('segments')) {
     final List<dynamic> rawSegs = obj['segments'] as List;
     segments = parsePathSegments(
@@ -4174,12 +4320,16 @@ ResolvedComponent resolveComponent(
   final compName = obj['use'].toString();
   final compDef = ctx.doc['components'][compName] as Map;
 
-  final evalCtx = createEvalContext(ctx);
-  final Evaluator ev = Evaluator(evalCtx);
-
   final Map<String, dynamic> localScalars = {};
+  final definitions = Map<String, dynamic>.from(
+    compDef['parameters'] as Map? ?? {},
+  );
+  final supplied = Map<String, dynamic>.from(obj['params'] as Map? ?? {});
+  final inherited = supplied.containsKey('inherit')
+      ? resolveStructuredInherit(supplied['inherit'], ctx)
+      : <String, dynamic>{};
   bool isReference(String name) {
-    final def = (compDef['parameters'] as Map?)?[name];
+    final def = definitions[name];
     if (def is Map && def['type'] == 'objectRef') return true;
     final effects = compDef['effects'];
     return effects is Map &&
@@ -4188,43 +4338,121 @@ ResolvedComponent resolveComponent(
         );
   }
 
-  dynamic evaluateParam(String name, dynamic value) {
-    if (isReference(name) && value is String) {
-      return ctx.scalars[value] ?? value;
+  final effective = <String, dynamic>{
+    for (final entry in definitions.entries)
+      entry.key:
+          isParameterDeclaration(entry.value) &&
+              (entry.value as Map).containsKey('default')
+          ? (entry.value as Map)['default']
+          : entry.value,
+    ...inherited,
+    for (final entry in supplied.entries)
+      if (entry.key != 'inherit') entry.key: entry.value,
+  };
+  final order = sortNodes(definitions.keys.toList(), (name) {
+    final value = effective[name];
+    if (isReference(name) || value is! String) return <String>[];
+    final def = definitions[name];
+    if (def is Map && {'string', 'enum'}.contains(def['type'])) {
+      return <String>[];
     }
-    return value is String ? ev.evaluate(value) : value;
-  }
-
-  // Muat parameter default
-  if (compDef.containsKey('parameters')) {
-    for (final entry in (compDef['parameters'] as Map).entries) {
-      final pName = entry.key.toString();
-      final pDef = entry.value;
-      dynamic defaultVal = pDef is Map ? null : pDef;
-      if (pDef is Map && pDef.containsKey('default')) {
-        defaultVal = pDef['default'];
+    final tokens = Evaluator(createEvalContext(ctx)).tokenize(value);
+    final deps = <String>{};
+    for (var i = 0; i < tokens.length; i++) {
+      final token = tokens[i];
+      if (!RegExp(r'^[a-zA-Z_][a-zA-Z0-9_]*$').hasMatch(token) ||
+          (i > 0 && tokens[i - 1] == '.') ||
+          (knownFunctions.contains(token) &&
+              i + 1 < tokens.length &&
+              tokens[i + 1] == '(') ||
+          const {'true', 'false', 'null', 'undefined'}.contains(token)) {
+        continue;
       }
-      localScalars[pName] = evaluateParam(pName, defaultVal);
+      if (definitions.containsKey(token)) deps.add(token);
     }
-  }
-
-  // Override parameter
-  if (obj.containsKey('params')) {
-    final inheritedParams = (obj['params'] as Map).containsKey('inherit')
-        ? resolveStructuredInherit((obj['params'] as Map)['inherit'], ctx)
-        : <String, dynamic>{};
-
-    for (final entry in inheritedParams.entries) {
-      final pName = entry.key.toString();
-      final pVal = entry.value;
-      localScalars[pName] = evaluateParam(pName, pVal);
+    return deps.toList();
+  }, (name) => 'objects.$id.params.$name');
+  for (final name in order) {
+    final value = effective[name], def = definitions[name];
+    final type = def is Map ? def['type'] : null;
+    final numeric = const {
+      'length',
+      'number',
+      'angle',
+      'percent',
+    }.contains(type);
+    final path = 'objects.$id.params.$name';
+    if (isReference(name)) {
+      localScalars[name] = value is String
+          ? ctx.scalars[value] ?? value
+          : value;
+    } else if (numeric && (value is! String || isNumericLiteral(value))) {
+      try {
+        localScalars[name] = normalizeDeclaredNumber(
+          value,
+          type as String,
+          ctx.targetUnit,
+          path,
+        );
+      } catch (_) {
+        throw SceneContractException(
+          'TYPE_MISMATCH',
+          path,
+          'Invalid $type value',
+        );
+      }
+    } else if (const {
+          'point',
+          'vector',
+          'object',
+          'array',
+          'boolean',
+          'string',
+          'enum',
+        }.contains(type) &&
+        (value is! String ||
+            type == 'string' ||
+            type == 'enum' ||
+            (type == 'boolean' && (value == 'true' || value == 'false')))) {
+      localScalars[name] = normalizeParameterValue(
+        value,
+        def,
+        ctx.targetUnit,
+        path,
+      );
+    } else if (value is! String) {
+      localScalars[name] = value;
+    } else {
+      final parameterCtx = ResolveContext(
+        scalars: {...ctx.scalars, ...localScalars},
+        objects: ctx.objects,
+        targetUnit: ctx.targetUnit,
+        parentMap: ctx.parentMap,
+        mode: ctx.mode,
+        textMetrics: ctx.textMetrics,
+        doc: ctx.doc,
+        scalarTypes: ctx.scalarTypes,
+      );
+      dynamic evaluated;
+      try {
+        evaluated = Evaluator(createEvalContext(parameterCtx)).evaluate(value);
+      } catch (error) {
+        _expressionFailure(error, path);
+      }
+      localScalars[name] =
+          const {'point', 'vector', 'object', 'array', 'boolean'}.contains(type)
+          ? normalizeParameterValue(evaluated, def, ctx.targetUnit, path)
+          : evaluated;
     }
-
-    for (final entry in (obj['params'] as Map).entries) {
-      final pName = entry.key.toString();
-      if (pName == 'inherit') continue;
-      final pVal = entry.value;
-      localScalars[pName] = evaluateParam(pName, pVal);
+    if (numeric) {
+      final result = localScalars[name];
+      if (result is! num || !result.isFinite) {
+        throw SceneContractException(
+          'TYPE_MISMATCH',
+          path,
+          'Component parameter "$name" requires a finite number',
+        );
+      }
     }
   }
 
@@ -4242,9 +4470,19 @@ ResolvedComponent resolveComponent(
     }
   }
 
+  final inheritedScalars = {...ctx.scalars};
+  final inheritedObjects = {...ctx.objects};
+  for (final section in [compDef['derived'], compDef['objects']]) {
+    if (section is Map) {
+      for (final name in section.keys) {
+        inheritedScalars.remove(name);
+        inheritedObjects.remove(name);
+      }
+    }
+  }
   final nestedCtx = ResolveContext(
-    scalars: {...ctx.scalars, ...localScalars},
-    objects: {...ctx.objects},
+    scalars: {...inheritedScalars, ...localScalars},
+    objects: inheritedObjects,
     targetUnit: ctx.targetUnit,
     parentMap: ctx.parentMap,
     mode: ctx.mode,
@@ -4514,38 +4752,76 @@ Map<String, dynamic> resolveParameters(
   final targetUnit =
       options.targetUnit ??
       (doc['scene']?['unit'] != null
-          ? LengthUnit.values.byName(doc['scene']['unit'].toString())
+          ? parseLengthUnit(doc['scene']['unit'].toString())
           : LengthUnit.px);
   final Map<String, dynamic> scalars = {};
-
-  // 1. Parameter
-  if (doc.containsKey('parameters')) {
-    for (final entry in (doc['parameters'] as Map).entries) {
-      final id = entry.key.toString();
-      final param = entry.value;
-      dynamic val = param is Map && param.containsKey('default')
-          ? param['default']
-          : param;
-
-      // Profile override
-      if (options.profile != null &&
-          doc.containsKey('profiles') &&
-          doc['profiles'].containsKey(options.profile)) {
-        final prof = doc['profiles'][options.profile] as Map;
-        if (prof.containsKey(id)) {
-          val = prof[id];
-        }
+  final parameters = doc['parameters'] is Map
+      ? doc['parameters'] as Map
+      : const {};
+  final profiles = doc['profiles'] is Map ? doc['profiles'] as Map : const {};
+  if (options.profile != null && !profiles.containsKey(options.profile)) {
+    throw SceneContractException(
+      'UNKNOWN_REFERENCE',
+      'profile',
+      'Unknown profile ${options.profile}',
+    );
+  }
+  for (final profile in profiles.entries) {
+    final path = 'profiles.${profile.key}';
+    if (profile.value is! Map) {
+      throw SceneContractException(
+        'TYPE_MISMATCH',
+        path,
+        'Profile overrides must be an object',
+      );
+    }
+    for (final entry in (profile.value as Map).entries) {
+      if (!parameters.containsKey(entry.key)) {
+        throw SceneContractException(
+          'UNKNOWN_FIELD',
+          '$path.${entry.key}',
+          'Unknown parameter',
+        );
       }
-
-      // Overrides
-      if (options.overrides != null && options.overrides!.containsKey(id)) {
-        scalars[id] = options.overrides![id];
-      } else {
-        scalars[id] = val is String ? normalizeUnit(val, targetUnit) : val;
+      final definition = parameters[entry.key];
+      if (definition is Map && definition.containsKey('type')) {
+        normalizeParameterValue(
+          entry.value,
+          definition,
+          targetUnit,
+          '$path.${entry.key}',
+        );
       }
     }
   }
-
+  for (final entry in parameters.entries) {
+    final id = entry.key.toString();
+    final param = entry.value;
+    final typed = param is Map && param.containsKey('type');
+    dynamic value =
+        isParameterDeclaration(param) && (param as Map).containsKey('default')
+        ? param['default']
+        : param;
+    final profile = options.profile == null ? null : profiles[options.profile];
+    var path = 'parameters.$id.default';
+    if (profile is Map && profile.containsKey(id)) {
+      value = profile[id];
+      path = 'profiles.${options.profile}.$id';
+    }
+    if (options.overrides?.containsKey(id) ?? false) {
+      value = options.overrides![id];
+      path = 'overrides.$id';
+    }
+    scalars[id] = normalizeParameterValue(
+      value,
+      typed ? param : null,
+      targetUnit,
+      path,
+      options.overrides,
+      id,
+      !typed,
+    );
+  }
   return scalars;
 }
 
@@ -4558,16 +4834,35 @@ Map<String, dynamic> resolveValues(
   final targetUnit =
       options.targetUnit ??
       (doc['scene']?['unit'] != null
-          ? LengthUnit.values.byName(doc['scene']['unit'].toString())
+          ? parseLengthUnit(doc['scene']['unit'].toString())
           : LengthUnit.px);
   final scalars = resolveParameters(doc, options);
 
   // 2. Constants
-  if (doc.containsKey('constants')) {
-    for (final entry in (doc['constants'] as Map).entries) {
-      final id = entry.key.toString();
-      final val = entry.value;
-      scalars[id] = val is String ? normalizeUnit(val, targetUnit) : val;
+  if (doc['constants'] is Map) {
+    final constants = Map<String, dynamic>.from(doc['constants'] as Map);
+    final parameters = doc['parameters'] is Map
+        ? doc['parameters'] as Map
+        : const {};
+    String? reference(dynamic value) =>
+        value is String &&
+            RegExp(r'^[A-Za-z_][A-Za-z0-9_]*$').hasMatch(value) &&
+            (constants.containsKey(value) || parameters.containsKey(value))
+        ? value
+        : null;
+    final order = sortNodes(constants.keys.toList(), (id) {
+      final ref = reference(constants[id]);
+      return ref != null && constants.containsKey(ref) ? [ref] : [];
+    }, (id) => 'constants.$id');
+    for (final id in order) {
+      final raw = constants[id];
+      final ref = reference(raw);
+      final value = raw is Map && raw.length == 1 && raw.containsKey('value')
+          ? raw['value']
+          : raw;
+      scalars[id] = ref != null
+          ? scalars[ref]
+          : normalizeUnit(value, targetUnit);
     }
   }
 
@@ -4581,8 +4876,8 @@ Map<String, dynamic> resolveValues(
           : derived[id];
       return getExpressionIdentifiers(
         expr.toString(),
-      ).where((dep) => derivedIds.contains(dep) && dep != id).toList();
-    });
+      ).where(derivedIds.contains).toList();
+    }, (id) => 'derived.$id');
 
     for (final id in sortedDerivedIds) {
       final def = derived[id];
@@ -4710,7 +5005,7 @@ double _parseSceneLength(
     value = raw.toDouble();
   } else if (raw is String) {
     final match = RegExp(
-      r'^([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)(px|mm|cm|m|in|ip)?$',
+      r'^([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)(px|mm|cm|m|in)?$',
     ).firstMatch(raw.trim());
     if (match != null) {
       final magnitude = double.tryParse(match.group(1)!);
@@ -4724,7 +5019,7 @@ double _parseSceneLength(
             'mm' => mmToPx,
             'cm' => cmToPx,
             'm' => mToPx,
-            'in' || 'ip' => inToPx,
+            'in' => inToPx,
             _ => double.nan,
           };
           value = convertFromPx(magnitude * pxFactor, targetUnit);
@@ -4995,7 +5290,7 @@ ResolvedScene resolveGeometry(
   final targetUnit =
       opt.targetUnit ??
       (sceneBlock?['unit'] != null
-          ? LengthUnit.values.byName(sceneBlock!['unit'].toString())
+          ? parseLengthUnit(sceneBlock!['unit'].toString())
           : LengthUnit.px);
   _validateSceneContract(sceneBlock, targetUnit);
   final textMetrics = opt.textMetrics ?? TextMetricsProvider();
@@ -5050,9 +5345,13 @@ ResolvedScene resolveGeometry(
           ? derivedDef['value']
           : derivedDef;
       final evalCtx = createEvalContext(ctx);
-      final result = Evaluator(evalCtx).evaluateTyped(expr);
-      scalars[node.id] = result.value;
-      scalarTypes[node.id] = result.type;
+      try {
+        final result = Evaluator(evalCtx).evaluateTyped(expr);
+        scalars[node.id] = result.value;
+        scalarTypes[node.id] = result.type;
+      } catch (error) {
+        _expressionFailure(error, 'derived.${node.id}');
+      }
     }
   }
 

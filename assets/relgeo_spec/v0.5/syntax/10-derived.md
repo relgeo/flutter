@@ -35,10 +35,14 @@ Tipe hasil ditentukan dari hasil evaluasi ekspresi secara otomatis.
 
 | Ekspresi | Tipe hasil |
 |----------|------------|
-| `diameter / 2` | `length` (jika `diameter` bertipe `length`) |
+| `diameter / 2` | `number` dalam satuan resolusi |
 | `count * 1` | `number` |
 | `panel.center` | `point` |
-| `length(outline)` | `scalar-length` |
+| `length(outline)` | `number` dalam satuan resolusi |
+
+Semua hasil numerik, termasuk literal dan referensi panjang yang sudah
+dinormalisasi, memiliki tipe hasil `number`. Tipe deklarasi parameter
+`length` tetap digunakan untuk validasi dan konversi input.
 
 ---
 

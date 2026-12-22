@@ -4,6 +4,8 @@
 /// objek geometri, lalu menyusun urutan evaluasi deterministik yang aman dari loop.
 library;
 
+import 'evaluator.dart';
+
 const Set<String> knownFunctions = {
   "min",
   "max",
@@ -54,19 +56,40 @@ class CircularDependencyException implements Exception {
   final String message;
   final String startId;
   final String chain;
+  final String path;
+  final String code = 'CIRCULAR_DEPENDENCY';
+  final String phase = 'resolve';
+  final String severity = 'error';
 
-  CircularDependencyException(this.message, this.startId, this.chain);
+  CircularDependencyException(
+    this.message,
+    this.startId,
+    this.chain,
+    this.path,
+  );
 
   @override
   String toString() => 'CircularDependencyException: $message';
 }
 
 List<String> getExpressionIdentifiers(String expr) {
-  final Set<String> deps = {};
-  final matches = RegExp(r'\b[a-zA-Z_][a-zA-Z0-9_]*\b').allMatches(expr);
-  for (final m in matches) {
-    final id = m.group(0)!;
-    if (knownFunctions.contains(id)) continue;
+  List<String> tokens;
+  try {
+    tokens = Evaluator(SimpleEvalContext(scalars: {})).tokenize(expr);
+  } catch (_) {
+    return [];
+  }
+  final deps = <String>{};
+  for (var i = 0; i < tokens.length; i++) {
+    final id = tokens[i];
+    if (!RegExp(r'^[a-zA-Z_][a-zA-Z0-9_]*$').hasMatch(id) ||
+        (i > 0 && tokens[i - 1] == '.') ||
+        const {'true', 'false', 'null', 'undefined'}.contains(id) ||
+        (knownFunctions.contains(id) &&
+            i + 1 < tokens.length &&
+            tokens[i + 1] == '(')) {
+      continue;
+    }
     deps.add(id);
   }
   return deps.toList();
@@ -91,18 +114,41 @@ List<String> extractObjectRefs(dynamic value, Set<String> objectIds) {
 
   if (value is! String) return [];
 
-  // Bersihkan literal string untuk menghindari deteksi palsu
-  final cleaned = value.replaceAll(RegExp(r''''[^']*'|"[^"]*"'''), "");
-  final List<String> refs = [];
-
-  for (final id in objectIds) {
-    final pattern = RegExp('\\b${RegExp.escape(id)}\\b');
-    if (pattern.hasMatch(cleaned) && !knownFunctions.contains(id)) {
-      refs.add(id);
-    }
+  List<String> tokens;
+  try {
+    tokens = Evaluator(SimpleEvalContext(scalars: {})).tokenize(value);
+  } catch (_) {
+    return [];
   }
-
-  return refs;
+  final refs = <String>{};
+  final identifier = RegExp(r'^[a-zA-Z_][a-zA-Z0-9_]*$');
+  for (var i = 0; i < tokens.length; i++) {
+    final root = tokens[i];
+    if (!identifier.hasMatch(root) ||
+        (i > 0 && tokens[i - 1] == '.') ||
+        const {'true', 'false', 'null', 'undefined'}.contains(root) ||
+        (knownFunctions.contains(root) &&
+            i + 1 < tokens.length &&
+            tokens[i + 1] == '(')) {
+      continue;
+    }
+    var path = root;
+    if (objectIds.contains(path)) {
+      refs.add(path);
+    }
+    var j = i + 1;
+    while (j + 1 < tokens.length &&
+        tokens[j] == '.' &&
+        identifier.hasMatch(tokens[j + 1])) {
+      path += '.${tokens[j + 1]}';
+      if (objectIds.contains(path)) {
+        refs.add(path);
+      }
+      j += 2;
+    }
+    i = j - 1;
+  }
+  return refs.toList();
 }
 
 bool isDescendant(
@@ -221,8 +267,20 @@ void addDeepDeps(dynamic obj, void Function(dynamic) addRef) {
     }
     return;
   }
-  for (final val in obj.values) {
-    addDeepDeps(val, addRef);
+  for (final entry in obj.entries) {
+    if (const {
+      "meta",
+      "type",
+      "role",
+      "name",
+      "description",
+      "fill",
+      "stroke",
+      "label",
+    }.contains(entry.key)) {
+      continue;
+    }
+    addDeepDeps(entry.value, addRef);
   }
 }
 
@@ -232,6 +290,7 @@ List<String> getObjectDependencies(
   Set<String> objectIds, [
   Map<String, String>? parentMap,
   Map<String, dynamic>? doc,
+  Set<String> componentStack = const {},
 ]) {
   final Set<String> deps = {};
   final type = obj['type']?.toString() ?? '';
@@ -263,6 +322,17 @@ List<String> getObjectDependencies(
   } else if (type == 'point') {
     addRef(obj['at']);
     addRef(obj['from']);
+    for (final value in [obj['pointShape'], obj['color']]) {
+      if (value is String &&
+          RegExp(r'^[a-zA-Z_][\w-]*$').hasMatch(value) &&
+          !['parameters', 'constants', 'derived'].any(
+            (scope) =>
+                doc?[scope] is Map && (doc![scope] as Map).containsKey(value),
+          )) {
+        continue;
+      }
+      addRef(value);
+    }
     collectFromOn(obj['on'] as Map?, addRef);
     final move = obj['move'];
     if (move is Map) {
@@ -272,6 +342,8 @@ List<String> getObjectDependencies(
       addRef(move['right']);
       addRef(move['up']);
       addRef(move['down']);
+      addRef(move['x']);
+      addRef(move['y']);
     }
   } else if (type == 'line') {
     addRef(obj['from']);
@@ -297,6 +369,14 @@ List<String> getObjectDependencies(
     addRef(obj['through']);
     collectFromPlace(obj['place'] as Map?, addRef);
     addDeepDeps(obj['holes'], addRef);
+  } else if (type == 'ellipse') {
+    for (final key in ['center', 'rx', 'ry', 'rotation']) {
+      addRef(obj[key]);
+    }
+    addRef(obj['size']);
+    addDeepDeps(obj['holes'], addRef);
+    collectFromPlace(obj['place'] as Map?, addRef);
+    addTransformDependencies(obj['transform'], addRef);
   } else if (type == 'arc') {
     addRef(obj['from']);
     addRef(obj['through']);
@@ -327,12 +407,22 @@ List<String> getObjectDependencies(
     }
     addDeepDeps(obj['holes'], addRef);
     if (type == 'path') {
+      final join = obj['join'];
+      if (join is List) {
+        for (final ref in join) {
+          addRef(ref);
+        }
+      }
       final segments = obj['segments'];
       if (segments is List) {
         for (final seg in segments) {
           if (seg is Map) {
-            if (seg.containsKey('line')) addDeepDeps(seg['line'], addRef);
-            if (seg.containsKey('arc')) addDeepDeps(seg['arc'], addRef);
+            if (seg.containsKey('line')) {
+              addDeepDeps(seg['line'], addRef);
+            }
+            if (seg.containsKey('arc')) {
+              addDeepDeps(seg['arc'], addRef);
+            }
             if (seg.containsKey('quadratic')) {
               addDeepDeps(seg['quadratic'], addRef);
             }
@@ -349,24 +439,113 @@ List<String> getObjectDependencies(
     collectFromPlace(obj['place'] as Map?, addRef);
     addTransformDependencies(obj['transform'], addRef);
   } else if (type == 'component') {
-    addRef(obj['params']);
-    final extendsComp = obj['extends'];
-    if (extendsComp is String && doc != null) {
-      final components = doc['components'];
-      if (components is Map && components.containsKey(extendsComp)) {
-        final compDef = components[extendsComp];
-        if (compDef is Map) {
-          final compChildren = compDef['children'];
-          if (compChildren is Map) {
-            // Kita tidak perlu menambahkan children definition sebagai graph dependency
-            // karena mereka di-resolve secara terpisah di ResolveContext komponen.
-            // Namun, jika ada dependencies ke object global dari dalam komponen,
-            // kita harus extract semuanya. (Ini adalah simple scan)
-            final allRefs = extractObjectRefs(compDef, objectIds);
-            for (final ref in allRefs) {
-              if (ref != id) addRef(ref);
+    final params = obj['params'];
+    final components = doc?['components'];
+    final component = components is Map ? components[obj['use']] : null;
+    final definitions = component is Map ? component['parameters'] : null;
+    if (params is Map) {
+      for (final entry in params.entries) {
+        final definition = definitions is Map ? definitions[entry.key] : null;
+        final paramType = definition is Map ? definition['type'] : null;
+        // Structured values are normalized as literals. Their fields are not
+        // expressions in the surrounding scope.
+        if (entry.key == 'inherit' ||
+            (paramType != 'string' &&
+                paramType != 'enum' &&
+                entry.value is String)) {
+          final effects = component is Map ? component['effects'] : null;
+          final isReference =
+              paramType == 'objectRef' ||
+              (effects is Map &&
+                  effects.values.any(
+                    (effect) => effect is Map && effect['target'] == entry.key,
+                  ));
+          for (final ref in extractObjectRefs(entry.value, objectIds)) {
+            if (entry.key == 'inherit' ||
+                isReference ||
+                definitions is! Map ||
+                !definitions.containsKey(ref.split('.').first)) {
+              addRef(ref);
             }
           }
+        }
+      }
+    }
+    final compDef = component is Map ? component : null;
+    final localParams = definitions is Map
+        ? definitions.keys.toSet()
+        : <dynamic>{};
+    final innerObjects = compDef?['objects'] is Map
+        ? compDef!['objects'] as Map
+        : const {};
+    final localObjects = innerObjects.keys.toSet();
+    if (compDef != null && !componentStack.contains(obj['use'])) {
+      final nextStack = {...componentStack, obj['use'].toString()};
+      final localDerived = compDef['derived'] is Map
+          ? (compDef['derived'] as Map).keys.toSet()
+          : <dynamic>{};
+      final outerIds = objectIds
+          .where(
+            (name) =>
+                !localParams.contains(name) &&
+                !localObjects.contains(name) &&
+                !localDerived.contains(name),
+          )
+          .toSet();
+      void addOuterRefs(dynamic value, Set<String> ids) {
+        for (final ref in extractObjectRefs(value, ids)) {
+          addRef(ref);
+        }
+      }
+
+      // Parameters resolve before local derived values and objects exist.
+      final defaultOuterIds = objectIds
+          .where((name) => !localParams.contains(name))
+          .toSet();
+      if (definitions is Map) {
+        for (final entry in definitions.entries) {
+          if (params is Map && params.containsKey(entry.key)) continue;
+          final def = entry.value;
+          if (def is Map && {'string', 'enum'}.contains(def['type'])) continue;
+          if (def is Map &&
+              def.containsKey('type') &&
+              !def.containsKey('default')) {
+            continue;
+          }
+          final value = def is Map && def.containsKey('default')
+              ? def['default']
+              : def;
+          if (value is String) addOuterRefs(value, defaultOuterIds);
+        }
+      }
+      final derived = compDef['derived'];
+      if (derived is Map) {
+        for (final value in derived.values) {
+          addOuterRefs(
+            value is Map && value.containsKey('value') ? value['value'] : value,
+            outerIds,
+          );
+        }
+      }
+      for (final inner in innerObjects.values) {
+        if (inner is! Map) {
+          continue;
+        }
+        for (final ref in getObjectDependencies(
+          '\u0000component',
+          inner,
+          outerIds,
+          null,
+          doc,
+          nextStack,
+        )) {
+          addRef(ref);
+        }
+      }
+      final exports = compDef['exports'];
+      if (exports is Map) {
+        for (final value in exports.values) {
+          addOuterRefs(value, outerIds);
         }
       }
     }
@@ -422,6 +601,18 @@ List<String> getObjectDependencies(
       addRef(polar['count']);
       addRef(polar['center']);
       addRef(polar['radius']);
+    }
+    final along = obj['along'];
+    if (along is Map) {
+      for (final key in [
+        'target',
+        'count',
+        'distance',
+        'startOffset',
+        'endOffset',
+      ]) {
+        addRef(along[key]);
+      }
     }
     addDeepDeps(obj['item'], addRef);
   } else if (type == 'divide') {
@@ -480,6 +671,9 @@ List<String> getObjectDependencies(
     addTransformDependencies(obj['transform'], addRef);
   }
 
+  collectFromPlace(obj['place'] as Map?, addRef);
+  addTransformDependencies(obj['transform'], addRef);
+
   // 2. Scan peletakan "on" untuk objek geometri non-point
   if (obj.containsKey('on') && type != 'point') {
     collectFromOn(obj['on'] as Map?, addRef);
@@ -501,8 +695,9 @@ List<String> getObjectDependencies(
 
 List<String> sortNodes(
   List<String> nodeIds,
-  List<String> Function(String id) getDeps,
-) {
+  List<String> Function(String id) getDeps, [
+  String Function(String id)? pathForId,
+]) {
   final List<String> sorted = [];
   final Set<String> visited = {};
   final Set<String> visiting = {};
@@ -514,11 +709,19 @@ List<String> sortNodes(
 
     if (visiting.contains(id)) {
       final cycleStartIdx = stack.indexOf(id);
-      final chain = [...stack.sublist(cycleStartIdx), id];
+      final cycle = stack.sublist(cycleStartIdx);
+      final first = cycle.reduce((a, b) => a.compareTo(b) <= 0 ? a : b);
+      final start = cycle.indexOf(first);
+      final chain = [
+        ...cycle.sublist(start),
+        ...cycle.sublist(0, start),
+        first,
+      ];
       throw CircularDependencyException(
         'Circular dependency detected: ${chain.join(" -> ")}',
-        id,
+        first,
         chain.join(" -> "),
+        pathForId?.call(first) ?? 'objects.$first',
       );
     }
 
@@ -649,18 +852,15 @@ List<UnifiedNode> sortUnified(
       final obj = objects[id];
       if (obj is! Map) return [];
 
-      final objDeps = getObjectDependencies(
+      final refs = getObjectDependencies(
         id,
         obj,
-        objectIds,
+        {...objectIds, ...derivedIds},
         parentMap,
         doc,
-      ).map(objKey).toList();
-      final allRefs = extractObjectRefsFromAny(obj, objectIds, derivedIds);
-      final drvDeps = allRefs
-          .where((ref) => derivedIds.contains(ref))
-          .map(drvKey)
-          .toList();
+      );
+      final objDeps = refs.where(objectIds.contains).map(objKey);
+      final drvDeps = refs.where(derivedIds.contains).map(drvKey);
       return [...objDeps, ...drvDeps];
     } else {
       // drv:X
@@ -672,10 +872,7 @@ List<UnifiedNode> sortUnified(
       if (expr is! String) return [];
 
       final idents = getExpressionIdentifiers(expr);
-      final drvDeps = idents
-          .where((ref) => derivedIds.contains(ref) && ref != id)
-          .map(drvKey)
-          .toList();
+      final drvDeps = idents.where(derivedIds.contains).map(drvKey).toList();
       final objectDeps = idents.where((ref) => objectIds.contains(ref)).toSet();
       for (final ref in objectDeps.toList()) {
         final seen = <String>{ref};
@@ -690,7 +887,13 @@ List<UnifiedNode> sortUnified(
     }
   }
 
-  final sortedPrefixed = sortNodes(allNodes, getDeps);
+  final sortedPrefixed = sortNodes(
+    allNodes,
+    getDeps,
+    (id) => id.startsWith('drv:')
+        ? 'derived.${id.substring(4)}'
+        : 'objects.${id.substring(4)}',
+  );
 
   return sortedPrefixed.map((prefixedId) {
     if (prefixedId.startsWith('obj:')) {

@@ -58,10 +58,10 @@ collection ada di [19. Collections](../geometry/19-collections.md).
 
 | Signature | Hasil |
 | --- | --- |
-| `min(a, ...)`, `max(a, ...)` | Nilai minimum atau maksimum dari satu atau lebih nilai numerik sejenis. |
-| `abs(x)`, `round(x)`, `floor(x)`, `ceil(x)` | Nilai numerik dengan tipe dan satuan masukan. Pembulatan memakai satuan yang telah dinormalisasi. `round` membulatkan nilai tepat setengah menuju positif tak hingga. |
-| `clamp(x, min, max)` | Membatasi nilai pada rentang inklusif. Ketiga nilai harus sejenis dan `min <= max`. |
-| `sqrt(x)`, `pow(base, exponent)` | Number. Masukan number tanpa satuan. `pow` mengikuti operator `^`. Akar negatif dan hasil di luar domain real ditolak. |
+| `min(a, ...)`, `max(a, ...)` | Minimum atau maksimum dari satu atau lebih nilai numerik ternormalisasi, hasil number. |
+| `abs(x)`, `round(x)`, `floor(x)`, `ceil(x)` | Hasil number. Pembulatan memakai angka setelah normalisasi. `round` membulatkan nilai tepat setengah menuju positif tak hingga. |
+| `clamp(x, min, max)` | Membatasi nilai numerik ternormalisasi pada rentang inklusif, dengan `min <= max`. |
+| `sqrt(x)`, `pow(base, exponent)` | Hasil number dari nilai numerik ternormalisasi. `pow` mengikuti operator `^`. Akar negatif dan hasil di luar domain real ditolak. |
 | `sin(angle)`, `cos(angle)`, `tan(angle)` | Number. Sudut dinormalisasi ke radian. Number tanpa unit diperlakukan sebagai radian. `tan` menolak sudut jika nilai absolut kosinusnya paling besar `1e-15`. |
 
 Sisa `a % b` memakai pembagian terpotong menuju nol, sehingga
@@ -99,8 +99,8 @@ lokal grup tersebut. `toWorld` dan `toLocal` mengonversi koordinat melalui
 seluruh pipeline objek dan induknya.
 
 `distance`, `length`, `perimeter`, `width`, `height`, dan batas sumbu
-menghasilkan nilai length dalam `scene.unit`. Pembagian dua length menghasilkan
-number. `area` menghasilkan number dalam kuadrat `scene.unit`. `angleBetween`
+menghasilkan number dalam satuan resolusi efektif. `area` menghasilkan number
+dalam kuadrat satuan tersebut. `angleBetween`
 menghasilkan number dalam radian. `tangentAt` dan `normalAt` menghasilkan
 vector, sedangkan `pointAt` menghasilkan point.
 
@@ -216,26 +216,27 @@ hole.radius
 
 ## 12.7 Type Rules
 
-Operasi berikut valid secara umum:
+Operator `+`, `-`, `*`, `/`, `%`, dan `^` memakai nilai numerik
+setelah normalisasi dan menghasilkan `number`. Angka tanpa unit tetap angka
+biasa. Nilai panjang mengikuti satuan resolusi efektif, sudut memakai radian,
+dan persen memakai proporsi. `scene.scale` dan `view.scale` tidak mengubah
+nilai ini.
+
+Contoh dalam scene mm
 
 ```txt
-length + length
-length - length
-number * length
-length / number
-number + number
+10.8m * 8.8m        -> 95040000
+(10.8m / 1m) * (8.8m / 1m) -> 95.04
+50% * 10mm          -> 5
+10cm + true         -> invalid
 ```
 
-Operasi yang mengubah makna geometris secara ambigu harus ditolak.
-
-Contoh:
-
-```txt
-length * length   → invalid
-10cm + true       → invalid
-```
-
-Jika salah satu operand pada penjumlahan atau pengurangan bertipe `length` dan operand lainnya adalah angka tanpa unit yang berada di konteks panjang, angka tersebut diperlakukan sebagai `scene.unit`.
+Hasil perkalian panjang dapat bermakna luas atau volume sesuai rumus.
+Evaluator tidak melacak dimensi turunan. Pada field panjang, hasil number
+ditafsirkan dalam satuan resolusi efektif. Opsi API `targetUnit` mengganti
+satuan resolusi scene bila diberikan. Literal `5%3` berarti sisa, sedangkan
+`50% * W` memakai literal persentase. Untuk sisa dengan operand identifier
+atau bertanda gunakan pemisah, misalnya `5 % n` dan `5 % -3`.
 
 ---
 

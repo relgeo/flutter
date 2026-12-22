@@ -217,7 +217,7 @@ class RenderStyle {
         final b = int.parse(match.group(3)!);
         final aStr = match.group(4);
         final a = aStr != null ? double.parse(aStr) : 1.0;
-        return Color.fromARGB((a * 255).toInt(), r, g, b);
+        return Color.fromARGB((a * 255).round(), r, g, b);
       }
     }
     const colorsMap = {
@@ -238,8 +238,9 @@ class RenderStyle {
     return colorsMap[s];
   }
 
-  static String colorToHex(Color color) {
-    final rgb = color.toARGB32().toRadixString(16).padLeft(8, '0').substring(2);
-    return '#$rgb';
+  static String colorToHex(Color color, {bool includeAlpha = false}) {
+    final argb = color.toARGB32().toRadixString(16).padLeft(8, '0');
+    final rgb = argb.substring(2);
+    return '#$rgb${includeAlpha && argb.startsWith('ff') == false ? argb.substring(0, 2) : ''}';
   }
 }
