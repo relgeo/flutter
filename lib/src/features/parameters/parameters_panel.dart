@@ -153,13 +153,19 @@ class ParametersPanel extends StatelessWidget {
                   final current =
                       ((paramOverrides[pName] ?? paramValues[pName]!) as num)
                           .toDouble();
-                  final minVal = spec?.min ?? 1.0;
+                  final isLength = spec?.inputUnit != null;
+                  final minVal =
+                      spec?.min ??
+                      (isLength ? math.min(0.0, paramValues[pName]!) : 1.0);
                   final configuredStep = spec?.step;
                   final rangeStep = configuredStep != null && configuredStep > 0
                       ? configuredStep
                       : 1.0;
+                  final defaultRange = isLength
+                      ? 1.0 / spec!.inputValue(1.0, targetUnit)
+                      : 200.0;
                   final fallbackMax = math.max(
-                    math.max(200.0, paramValues[pName]! * 2.5),
+                    math.max(defaultRange, paramValues[pName]! * 2.5),
                     minVal + rangeStep,
                   );
                   final configuredMax = spec?.max;
@@ -175,6 +181,12 @@ class ParametersPanel extends StatelessWidget {
                       : null;
                   final safeCurrent = current.clamp(minVal, maxVal).toDouble();
                   final displayLabel = spec?.displayLabel ?? pName;
+                  final displayUnit =
+                      spec?.inputUnitName(targetUnit) ?? targetUnit;
+                  final displayValue =
+                      spec?.inputValue(safeCurrent, targetUnit) ?? safeCurrent;
+                  final formattedValue =
+                      '${double.parse(displayValue.toStringAsPrecision(15))} $displayUnit';
                   return Padding(
                     padding: const EdgeInsets.symmetric(vertical: 3),
                     child: Row(
@@ -201,8 +213,7 @@ class ParametersPanel extends StatelessWidget {
                             ),
                             child: Semantics(
                               label: '$displayLabel parameter',
-                              value:
-                                  '${safeCurrent.toStringAsFixed(1)} $targetUnit',
+                              value: formattedValue,
                               hint: 'Adjust $displayLabel',
                               child: Slider(
                                 value: safeCurrent,
@@ -218,7 +229,7 @@ class ParametersPanel extends StatelessWidget {
                         SizedBox(
                           width: 56,
                           child: Text(
-                            '${safeCurrent.toStringAsFixed(1)} $targetUnit',
+                            formattedValue,
                             textAlign: TextAlign.right,
                             style: TextStyle(
                               fontFamily: 'Courier',

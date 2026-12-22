@@ -74,6 +74,34 @@ void main() {
     expect(settings.targetUnit, LengthUnit.cm);
   });
 
+  test('keeps the default length unit for display and converts profiles', () {
+    final settings = WorkbenchDocumentSettings.fromDocument(
+      {
+        'scene': {'unit': 'mm'},
+        'parameters': {
+          'wall': {'type': 'length', 'default': '0.15m', 'min': '10mm'},
+          'width': {'type': 'length', 'default': 150},
+          'shorthand': '2cm',
+        },
+        'profiles': {
+          'thick': {'wall': '200mm'},
+        },
+      },
+      existingParamOverrides: const {},
+      currentTargetUnit: LengthUnit.cm,
+    );
+
+    final wall = settings.parameterSpecs['wall']!;
+    expect(settings.paramValues['wall'], 150);
+    expect(wall.inputUnitName('mm'), 'm');
+    expect(wall.inputValue(150, 'mm'), closeTo(0.15, 1e-12));
+    expect(wall.min, 10);
+    expect(settings.overridesForProfile('thick')['wall'], 200);
+    expect(wall.inputValue(200, 'mm'), closeTo(0.2, 1e-12));
+    expect(settings.parameterSpecs['width']!.inputUnitName('mm'), 'mm');
+    expect(settings.parameterSpecs['shorthand']!.inputUnitName('mm'), 'cm');
+  });
+
   test('profile updates only known parameters and converts numeric values', () {
     final settings = WorkbenchDocumentSettings(
       profiles: {

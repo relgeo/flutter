@@ -9,6 +9,7 @@ import 'package:relgeo_flutter/src/features/inspector/workbench_inspector_featur
 import 'package:relgeo_flutter/src/features/inspector/workbench_inspector_contract.dart';
 import 'package:relgeo_flutter/src/features/parameters/workbench_parameters_contract.dart';
 import 'package:relgeo_flutter/src/features/parameters/workbench_parameters_feature.dart';
+import 'package:relgeo_flutter/src/geometry/types.dart';
 import 'package:relgeo_flutter/src/ui/workbench_visual_profile.dart';
 
 void main() {
@@ -145,5 +146,75 @@ void main() {
       isTrue,
     );
     semanticsHandle.dispose();
+  });
+
+  testWidgets(
+    'length slider displays the declared unit and emits scene values',
+    (tester) async {
+      double? changed;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              height: 220,
+              child: WorkbenchParametersFeature(
+                contract: WorkbenchParametersContract(
+                  paramValues: const {'wall': 150},
+                  paramOverrides: const {'wall': 150},
+                  parameterSpecs: const {
+                    'wall': WorkbenchParameterSpec(
+                      id: 'wall',
+                      type: 'length',
+                      inputUnit: LengthUnit.m,
+                      min: 10,
+                      max: 300,
+                    ),
+                  },
+                  targetUnit: 'mm',
+                  onParamChanged: (_, value) => changed = value,
+                  onParamReset: () {},
+                  visualProfile: WorkbenchVisualProfile.cad,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(find.text('0.15 m'), findsOneWidget);
+      tester.widget<Slider>(find.byType(Slider)).onChanged!(200);
+      expect(changed, 200);
+    },
+  );
+
+  testWidgets('unbounded small lengths keep their default value', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            height: 220,
+            child: WorkbenchParametersFeature(
+              contract: WorkbenchParametersContract(
+                paramValues: const {'wall': 0.15},
+                paramOverrides: const {'wall': 0.15},
+                parameterSpecs: const {
+                  'wall': WorkbenchParameterSpec(
+                    id: 'wall',
+                    type: 'length',
+                    inputUnit: LengthUnit.m,
+                  ),
+                },
+                targetUnit: 'm',
+                onParamChanged: (_, _) {},
+                onParamReset: () {},
+                visualProfile: WorkbenchVisualProfile.cad,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('0.15 m'), findsOneWidget);
   });
 }
